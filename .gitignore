@@ -1,0 +1,8 @@
+# official firmware and anything built from it never go into git
+*.bin
+*.zip
+*.elf
+*.o
+patches/gen/
+__pycache__/
+*.pyc
