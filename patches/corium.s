@@ -112,7 +112,7 @@
     .equ FOFF,       FREE_RAM+53      @ u8 fade: 1 = fading out, the ISR switches the light off at 0
     .equ FCNT,       FREE_RAM+54      @ u8 fade: PWM periods since the last duty step
     .equ ZON,        FREE_RAM+55      @ u8 Zulu time on (persisted with ZOFF, EEPROM EE_ZULU)
-    .equ ZOFF,       FREE_RAM+56      @ u16 Zulu offset in minutes 0..1439 (Zulu = local + ZOFF)
+    .equ ZOFF,       FREE_RAM+56      @ u16 unused (up to 1.5: Zulu offset); still part of the saved record
     .equ AB_SELI,    FREE_RAM+58      @ u8 watch-face Alti/Baro underline select panel index
     .equ DEV_CUR,    FREE_RAM+60      @ u8[2] Developer menu cursor + scroll
     .equ ALREF,      FREE_RAM+59      @ u8 Alerts > Reference reminder: 0 On, 1 Off
@@ -223,6 +223,8 @@
     .equ SPC_V,      FREE_RAM+557     @ u8 field value store of spcPanel (type 8 renderer writes it)
     .equ ALR_ON,     FREE_RAM+556     @ u8 bottom-row altitude turned the fast altitude sampling on
     .equ IND_CUR,    FREE_RAM+558     @ u8[2] General > Indicators menu cursor + scroll
+    .equ BATT_IC_POS, FREE_RAM+615    @ u8 the same for the battery icon
+    .equ ALM_BELL_POS, FREE_RAM+560   @ u8 type 8 ring-panel state for bottom-row Next Alarm bell icon (0xFF = hidden)
     .equ RA_MIN,     FREE_RAM+426     @ u8 Seconds ring Analog: minute the hands were drawn for (0xFF = redraw)
     .equ TD_EMAX,    60               @ events ahead (~31 days)
     .equ TCX_PN,     5                @ Custom presets
@@ -230,7 +232,6 @@
     .equ AA_SELI,    FREE_RAM+150     @ u8 select panel index
     .equ TIND,       FREE_RAM+137     @ u8 General > Timer ind.: 0 On (bell blinks while the stopwatch / countdown runs), 1 Off
     .equ FL_TIME,    300              @ flashlight auto-off in seconds
-    .equ ZSLOT,      3                @ alarm editor slot used for Zulu time
     .equ ZU_IDX,     LOWER_N+2        @ bottom-row index of the Zulu view (after battery, date)
     .equ AL_MODES,   5                @ Once, Everyday, Weekdays, Weekend, Custom
     .equ SEC7_MAX,   6                @ last index of secTab7
@@ -305,6 +306,29 @@
     .equ STR_ATONE,      STR_N+50
     .equ STR_PRESSURE,   STR_N+51
     .equ STR_INDS,       STR_N+52
+    .equ STR_VOL,        STR_N+53
+    .equ STR_BTQ,        STR_N+54
+    .equ STR_SRAL,       STR_N+55
+    .equ STR_DEFTZ,      STR_N+56
+    .equ STR_DTIME,      STR_N+57
+    .equ STR_TALLY,      STR_N+58
+    .equ STR_BOIL,       STR_N+59
+    .equ STR_LEVEL,      STR_N+60
+    .equ STR_MORSE,      STR_N+61
+    .equ STR_MEM,        STR_N+62
+    .equ STR_MEMAB,      STR_N+63
+    .equ STR_LOGBK,      STR_N+64
+    .equ STR_LOGREC,     STR_N+65
+    .equ STR_RECIV,      STR_N+66
+    .equ STR_AEXIT,      STR_N+67
+    .equ STR_TILT,       STR_N+68
+    .equ STR_DELETE,     STR_N+69
+    .equ STR_O2,         STR_N+70
+    .equ STR_SUNC,       STR_N+71
+    .equ STR_PIN,        STR_N+72
+    .equ STR_STORMS,     STR_N+73
+    .equ STR_HOLD,       STR_N+74
+    .equ STR_POSFIX,     STR_N+75
     .equ STR_DEBUG,      221          @ stock "Debug"
 
     .section .text
@@ -326,7 +350,12 @@ cave:                            @ ---- Rec1: watch-face shortcuts (UP -> Tools,
 10: cmp     r5, #0x41            @ short UP on TIME -> Tools
     bne     2f
     bl      hold_stop5
-    ldr     r2, =UPICON          @ stopwatch/countdown icon at UP (play/pause) -> stock UP
+    bl      log_icon             @ log row: pause / go on
+    cmp     r0, #0
+    beq     12f
+    bl      lr_start_stop
+    pop     {r4, r5, pc}
+12: ldr     r2, =UPICON          @ stopwatch/countdown icon at UP (play/pause) -> stock UP
     ldrb    r3, [r2]
     cmp     r3, #0
     bne     90f
@@ -387,14 +416,17 @@ cave:                            @ ---- Rec1: watch-face shortcuts (UP -> Tools,
     b       9f
 61: cmp     r3, #0               @ BACK alone -> state 4 (Flashlight shortcut), not while snoozing
     bne     9f
-    cmp     r0, #HOLD_BACK
-    bne     9f
     ldr     r1, =SNZ_IDLE
     ldrb    r1, [r1]
     cmp     r1, #0
     beq     9f
     movs    r3, #4
-    b       62f
+    cmp     r0, #HOLD_BACK
+    beq     62f
+    cmp     r0, #0               @ quick tap, already up: no circle, the release (0x59) still switches the row
+    bne     9f
+    strb    r3, [r2]
+    b       9f
 3:  cmp     r5, #0x40            @ UP press-down -> state 5 (Apps shortcut), not with the stopwatch/countdown icon
     bne     31f
     ldr     r2, =UPICON
@@ -597,6 +629,10 @@ yy_render:                       @ ---- arg type 16: <inner number>.<yy> ----
     push    {r4, lr}
     ldr     r0, [r0, #4]
     bl      renderNum
+    ldr     r0, =UP_ICON_SEL     @ countdown / stopwatch icon at UP: no year, they would overlap
+    ldrb    r0, [r0]
+    cmp     r0, #0
+    bne     9f
     movs    r0, #'.'
     bl      putChar
     ldr     r0, =rtcYear
@@ -607,7 +643,7 @@ yy_render:                       @ ---- arg type 16: <inner number>.<yy> ----
     movs    r1, #2
     movs    r2, #0xff
     bl      printNum
-    pop     {r4, pc}
+9:  pop     {r4, pc}
 
 
 @ ================= RTC calibration (Time-date > Calibration) =================
@@ -905,16 +941,9 @@ tick_hook:                       @ replaces bl secTick in the RTC ISR
 
     .thumb_func
     .global batt_render
-batt_render:                     @ ---- arg type 19: "Batt: xx%" ----
+batt_render:                     @ ---- arg type 19: "xx%" (the battery icon and its colon are battIcP) ----
     push    {r4, lr}
-    ldr     r4, =battLabel
-1:  ldrb    r0, [r4]
-    cmp     r0, #0
-    beq     2f
-    bl      putChar
-    adds    r4, r4, #1
-    b       1b
-2:  ldr     r0, =BATTMV
+    ldr     r0, =BATTMV
     ldrh    r0, [r0]
     ldr     r1, =battTab
 3:  ldrh    r2, [r1]
@@ -995,6 +1024,31 @@ ge_enter_ak:
     movs    r0, #10
     b       ge_enter
     .thumb_func
+    .global ge_enter_ax
+ge_enter_ax:
+    movs    r0, #21
+    b       ge_enter
+    .thumb_func
+    .global ge_enter_zu
+ge_enter_zu:
+    movs    r0, #22
+    b       ge_enter
+    .thumb_func
+    .global ge_enter_t3
+ge_enter_t3:
+    movs    r0, #23
+    b       ge_enter
+    .thumb_func
+    .global ge_enter_stm
+ge_enter_stm:
+    movs    r0, #24
+    b       ge_enter
+    .thumb_func
+    .global ge_enter_hd
+ge_enter_hd:
+    movs    r0, #25
+    b       ge_enter
+    .thumb_func
     .global ge_enter_dr
 ge_enter_dr:
     movs    r0, #11
@@ -1053,6 +1107,8 @@ ge_enter:
     strb    r1, [r3]
     bl      ge_kind_sync
     movs    r0, #FIELD
+    bl      notify
+    movs    r0, #FLD_MINUTE      @ the unit panel was drawn before GE_ID was known
     bl      notify
     movs    r0, #FIELD
     bl      blinkStart
@@ -1134,6 +1190,8 @@ ge_ok:
     ldr     r0, [r4, #4]
     bl      persSave
     bl      opts_changed
+    bl      zu_changed
+    bl      t3_changed
     ldr     r2, [r4]
     ldr     r3, =RTWS            @ Raise sens. changed -> rewrite the gesture parameters now
     cmp     r2, r3
@@ -1179,7 +1237,20 @@ ge_render:                       @ ---- arg type T_GE: edited option, arg word =
 3:  cmp     r2, #0
     bne     4f
     lsls    r0, r0, #2           @ word
-    ldr     r4, [r1, r0]
+    ldr     r3, =geAlt           @ options with a unit: the words of the chosen one
+31: ldr     r2, [r3]
+    cmp     r2, #0
+    beq     33f
+    cmp     r2, r1
+    beq     32f
+    adds    r3, r3, #12
+    b       31b
+32: ldr     r2, [r3, #4]
+    ldrb    r2, [r2]
+    cmp     r2, #1
+    bne     33f
+    ldr     r1, [r3, #8]
+33: ldr     r4, [r1, r0]
 2:  ldrb    r0, [r4]
     cmp     r0, #0
     beq     9f
@@ -1237,6 +1308,7 @@ boot_ge:                         @ called from load_hook: load + clamp the three
 
     .ltorg
     .align  2
+geAlt:      .word asWords, ALT_UNIT, asWordsF, stmWords, PUNIT, stmWordsI, toWords, TEMP_UNIT, toWordsF, 0
     .global geDesc
 geDesc:
     .word ALERTS, alRec, 1,        alWords, 0
@@ -1260,6 +1332,11 @@ geDesc:
     .word ABSENS, asRec, 4,        asWords, 0
     .word PMODE,  pmRec, 1,        pmWords, 0
     .word ATONE,  atRec, AT_MAX,   atWords, 0
+    .word AX_IDX, axRec, 3,        axTab,   2
+    .word ZON,    zuRec, 1,        zuWords, 0
+    .word TL_ON,  t3Rec, 2,        t3Words, 0
+    .word STM_IX, stmRec, 4,       stmWords, 0
+    .word HOLD_IX, hdRec, 3,       hdWords, 0
 alRec:      .word 1, ALERTS, alDefault, EE_ALERTS
 apRec:      .word 1, APPL,   apDefault, EE_APPL
 csRec:      .word 1, CSLP,   csDefault, EE_CSLEEP
@@ -1285,13 +1362,16 @@ snWords:    .word offStr, sn3Str, sn5Str, sn10Str, sn15Str, sn30Str, sn45Str
 snMin:      .byte 5, 3, 5, 10, 15, 30, 45                      @ minutes per option (Off keeps the stock 5, never re-rings)
 snDefault:  .byte 2
 alWords:    .word onStr, offStr
+zuWords:    .word offStr, onStr
 rsWords:    .word highStr, middleStr, lowStr
 asWords:    .word srOpt0, as8Str, as10Str, as15Str, as20Str
+asWordsF:   .word srOpt0, asF8Str, asF10Str, asF15Str, asF20Str
 asThr:      .byte 5, 8, 10, 15, 20                 @ metres of altitude change within 80..160 s -> altimeter profile
     .align  2
 noWords:    .word trueStr, magStr
 biWords:    .word alwaysStr, onlyLowStr
 inWords:    .word inlineStr, offStr, trendStr, hiddenStr
+axTab:      .hword 0, 10, 30, 60                            @ Auto exit: Off, seconds
 alkTab:     .hword 0, 5, 10, 15, 30, 60                     @ Auto-lock: Off, seconds
 secTab7:    .hword 10, 30, 60, 120, 180, 240, 360
 alDefault:  .byte 0
@@ -1367,6 +1447,14 @@ noPanelList: .word noTitle, geWord
     GE_VIEW ak, ge_enter_ak, STR_ALOCK
 akPanel:    .word 2, nmakView, akPanelList, 3
 akPanelList: .word akTitle, geSel2, geUnit2
+    .global axView
+    GE_VIEW ax, ge_enter_ax, STR_AEXIT
+axPanel:    .word 2, nmaxView, axPanelList, 3
+axPanelList: .word axTitle, geSel2, geUnit2
+    .global zuSetView
+    GE_VIEW zuSet, ge_enter_zu, STR_ZULU
+zuSetPanel: .word 2, nmzuSetView, zuSetPanelList, 2
+zuSetPanelList: .word zuSetTitle, geWord
     .global drView
     GE_VIEW dr, ge_enter_dr, STR_DRAIN
 drPanel:    .word 2, nmdrView, drPanelList, 2
@@ -1449,35 +1537,50 @@ geUnitObj:  .word STR_TPL_ARG0, geUnitArgs, 1
 geUnitArgs: .word geUnitArg
 geUnitArg:  .word T_STR, secStr
 
-    .global tones_items                     @ Settings > Tones, + Alerts
+    .global tones_items                     @ Settings > Tones, + Alerts, Hourly beep, Alarm tone, Volume
 tones_items:
     .incbin "gen/tones_items.bin"
     .word HND_OPEN, STR_ALERTS, almView
     .word HND_OPEN, STR_HB, hbView
     .word HND_OPEN, STR_ATONE, atView
+    .word HND_OPEN, STR_VOL, volView
     .global tones_count
-tones_count: .word TONES_N+3, TONES_CURSOR
+tones_count: .word TONES_N+4, TONES_CURSOR
 
     .global cmp_items                       @ Settings > Compass, + Sleep
 cmp_items:
+    .word HND_OPEN, STR_MEM,   cmMenuView               @ Custom 1..3 azimuths
     .incbin "gen/cmp_items.bin"
     .word HND_OPEN, STR_SLEEP, csView
     .word HND_OPEN, STR_NORTH, noView
     .word HND_OPEN, STR_MAG,   mfView
+    .word HND_OPEN, STR_TILT,  t3View
     .global cmp_count
-cmp_count:  .word CMP_N+3, CMP_CURSOR
+cmp_count:  .word CMP_N+5, CMP_CURSOR
 
     .global ab_items                        @ Settings > Alti-baro, + Abs. pres.
 ab_items:
+    .word HND_OPEN, STR_MEM, memMenuView                @ Core 1 Memory: Alti-baro, Logbook, Log recorder, Rec interval
     .incbin "gen/ab_items.bin"
+    .word HND_OPEN, STR_STORMS, stmView
     .word HND_OPEN, STR_AA, aaView                      @ right under the stock Storm alarm
     .word HND_OPEN, STR_ABSP, abpView
     .word HND_OPEN, STR_IND, inView
-    .word HND_OPEN, STR_SAVEREF, srefView
     .word HND_OPEN, STR_TOFF, toView
     .word HND_OPEN, STR_ABSENS, asView
     .global ab_count
-ab_count:   .word AB_N+6, AB_CURSOR
+ab_count:   .word AB_N+7, AB_CURSOR
+
+    .global ref_items                       @ Alti-baro > Reference: Altitude, Pressure (ours), + Save ref
+ref_items:
+    .if REF_N != 2
+    .error "Reference menu"
+    .endif
+    .incbin "gen/ref_items.bin", 0, 12
+    .word HND_OPEN, STR_PRESSURE, pmView
+    .word HND_OPEN, STR_SAVEREF, srefView
+    .global ref_count
+ref_count:  .word REF_N+1, REF_CURSOR
 
     .global tools_items                     @ Tools: Tool, Countdown, Stopwatch, Alarm, + Flashlight, + Apps, Settings
 tools_items:
@@ -1914,12 +2017,7 @@ ld_ok:
     cmp     r0, r1
     beq     2f
     strb    r0, [r2]
-    ldr     r2, =LTIMEOUT
-    ldrb    r1, [r2]
-    cmp     r1, #10
-    bhi     3f
-    strb    r0, [r2]
-3:  ldr     r0, =ldRec
+    ldr     r0, =ldRec           @ the watch face reloads LTIMEOUT itself (light_dur_hook)
     bl      persSave
     ldr     r0, =beepPat
     movs    r1, #1
@@ -1963,6 +2061,7 @@ boot_light_dur:                  @ called from load_hook
     ldrb    r1, [r2]
     cmp     r1, #5
     bne     3f
+    adds    r0, #1
     strb    r0, [r2]
 3:  ldr     r2, =DOWN_HOLD
     movs    r0, #0
@@ -1981,7 +2080,12 @@ light_dur_hook:                  @ replaces bl LIGHT_RELOAD inside LIGHT_SET_TIM
     ldrb    r0, [r3]
     cmp     r0, #0               @ keys locked -> short configurable Duration
     bne     1f
-    ldr     r3, =VIEW_SP
+    bl      cs_calib             @ calibrating: 3 min
+    cmp     r0, #0
+    beq     3f
+    movs    r0, #180
+    b       4f
+3:  ldr     r3, =VIEW_SP
     ldrb    r0, [r3]
     cmp     r0, #0               @ inside any menu/sub-view -> App light
     bne     2f
@@ -2000,21 +2104,17 @@ light_dur_hook:                  @ replaces bl LIGHT_RELOAD inside LIGHT_SET_TIM
     lsrs    r0, r0, #1           @ > 255 s: count at half rate (8-bit countdown)
     movs    r1, #1
 5:  ldr     r2, =LTIMEOUT
+    adds    r0, #1               @ see light_tick
     strb    r0, [r2]
     ldr     r3, =LHALF
     strb    r1, [r3]
     b       9f
-1:  ldr     r3, =LHALF
-    movs    r0, #0
-    strb    r0, [r3]
-    ldr     r3, =LDUR
+1:  ldr     r3, =LDUR
     ldrb    r0, [r3]
     cmp     r0, #0
     beq     9f
     cmp     r0, #10
-    bhi     9f
-    ldr     r2, =LTIMEOUT
-    strb    r0, [r2]
+    bls     4b
 9:  bl      lightReload
     pop     {r4, pc}
 
@@ -2034,7 +2134,13 @@ light_tick:                      @ replaces the stock 1 s backlight tick callbac
     beq     1f
     movs    r0, #1               @ skip every other second, keep the timer
     bx      lr
-1:  ldr     r3, =LIGHT_TICK_CB   @ stock tick: countdown-- / off at 0
+1:  ldr     r3, =LCNT            @ stock goes dark one tick after reaching 0, and keys do not renew a countdown of 0:
+    ldrb    r1, [r3]             @ a key in that last second was lost. Go dark on reaching 0 (LTIMEOUT is 1 higher instead)
+    cmp     r1, #1
+    bne     2f
+    movs    r1, #0
+    strb    r1, [r3]
+2:  ldr     r3, =LIGHT_TICK_CB   @ stock tick: countdown-- / LIGHT_OFF (Fade) at 0
     bx      r3
 
     .thumb_func
@@ -2066,12 +2172,36 @@ csleep_secs:
 @ ================= Compass sleep (stock: 360 ticks of 2 Hz = 3 min) =================
 
     .thumb_func
-cs_lim_secs:                     @ compass sleep limit in s: Compass > Sleep, 180 s while calibrating
+cs_lim_secs:                     @ compass sleep limit in s: Compass > Sleep; calibration does not sleep, it ends by leaving
+    push    {lr}                 @ (10 min only against a watch forgotten in it)
+    bl      cs_calib
+    pop     {r3}
+    mov     lr, r3
+    beq     csleep_secs
+    ldr     r0, =600
+    bx      lr
+
+    .thumb_func
+cs_calib:                        @ -> r0 = 1 (NE) while the compass is being calibrated: Compass > Calibration, or COMP mode asking for it
     ldr     r3, =CS_CAL
     ldrb    r0, [r3]
     cmp     r0, #0
-    beq     csleep_secs
-    movs    r0, #180
+    bne     1f
+    ldr     r3, =CS_RUN
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     2f
+    ldr     r3, =MF_ON           @ Mag. field does not calibrate, whatever the state says
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    bne     3f
+    ldr     r3, =CS_STATE
+    ldrb    r0, [r3]
+    cmp     r0, #2
+    bne     3f
+1:  movs    r0, #1
+2:  bx      lr
+3:  movs    r0, #0
     bx      lr
 
     .thumb_func
@@ -2092,6 +2222,21 @@ cs_lim_r2:                       @ replaces 'movs r2,#180; lsls r2,#1' in the co
 
     .thumb_func
 cs_guard:                        @ 1 s: the sensor runs only in COMP mode, Mag. field or calibration
+    push    {r4, lr}             @ calibration began / ended with the light on: its time again (180 s / Compass > Sleep)
+    bl      cs_calib
+    ldr     r4, =CS_WAS
+    ldrb    r1, [r4]
+    strb    r0, [r4]
+    cmp     r0, r1
+    beq     1f
+    ldr     r3, =LREQ
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     1f
+    bl      light_dur_hook
+1:  pop     {r4}
+    pop     {r3}
+    mov     lr, r3
     ldr     r3, =CS_CAL
     ldrb    r0, [r3]
     ldr     r3, =MF_ON
@@ -2186,6 +2331,8 @@ lrow_sync:                       @ 1 s: remember the bottom-row choice as the fa
     ldrb    r1, [r3, #5]         @ stopwatch view index
     cmp     r0, r1
     beq     1f
+    cmp     r0, #LOG_IDX
+    beq     1f
     ldrb    r1, [r3, #7]         @ row count
     cmp     r0, r1
     bhs     1f
@@ -2257,9 +2404,9 @@ crown_chk_hook:                  @ replaces bl CROWN_CHK in spinner start & tick
     ldrb    r1, [r1]
     cmp     r1, #COMBO_DONE
     blo     1b                   @ circle not complete yet -> keep spinning
-    movs    r3, #0               @ full circle -> open General > Update
+    movs    r3, #0               @ full circle -> open Bluetooth confirm -> General > Update
     strb    r3, [r2]
-    ldr     r0, =VIEW_OTA
+    ldr     r0, =btOtaView
     bl      openView
     movs    r0, #0               @ report "released" so the tick stops the spinner
     pop     {r4, pc}
@@ -2578,7 +2725,27 @@ ring_draw_hook:                  @ replaces 'ldr r0,[r0,#4]; bl RING_ARC' in the
     bne     6f
     bl      td_draw
     pop     {r4, r5, r6, r7, pc}
-6:  ldr     r6, =spcData         @ long-press circle clear (stopwatch / countdown): circle back at 0 -> wipe it all
+6:  ldr     r6, =lvGData         @ Apps > Level, artificial horizon
+    cmp     r5, r6
+    bne     63f
+    bl      lv_draw
+    pop     {r4, r5, r6, r7, pc}
+63: ldr     r6, =suGData         @ Apps > Sun Compass, north
+    cmp     r5, r6
+    bne     64f
+    bl      su_draw
+    pop     {r4, r5, r6, r7, pc}
+64: ldr     r6, =almBellData     @ bottom-row Next Alarm bell icon: always draw from index 0 (ignore minute value)
+    cmp     r5, r6
+    beq     62f
+    ldr     r6, =battIcData      @ the battery icon likewise
+    cmp     r5, r6
+    bne     61f
+62: ldr     r0, [r5, #4]
+    movs    r1, #0
+    bl      RING_ARC
+    pop     {r4, r5, r6, r7, pc}
+61: ldr     r6, =spcData         @ long-press circle clear (stopwatch / countdown): circle back at 0 -> wipe it all
     cmp     r5, r6
     bne     5f
     ldr     r6, =CPROG           @ (the stock circle draws by XOR; a pixel shared with another panel stayed lit)
@@ -2795,6 +2962,20 @@ al_minute:                       @ minute observer (replaces the stock AL_MIN_OB
 2:  adds    r4, r4, #1
     cmp     r4, #3
     blo     1b
+    bl      sra_check_min        @ Sunrise al: returns 1 if ringing now (r6=h, r7=m)
+    cmp     r0, #0
+    beq     9f
+    ldr     r3, =AL_FIRE
+    movs    r0, #4
+    strb    r0, [r3]
+    ldr     r3, =AL_HM
+    strb    r6, [r3]
+    strb    r7, [r3, #1]
+    bl      alRingBusy
+    cmp     r0, #0
+    beq     31f
+    bl      alRingEnd
+31: bl      alRingStart
 9:  movs    r0, #1
     pop     {r4, r5, r6, r7, pc}
 
@@ -2828,6 +3009,9 @@ al_sync:                         @ AL_ON := any alarm on; the stock toggle (un)s
     ldrb    r1, [r3, #10]
     orrs    r0, r1
     ldr     r3, =NAP_ON          @ Nap alarm armed / ringing counts as an alarm (bell icon)
+    ldrb    r1, [r3]
+    orrs    r0, r1
+    ldr     r3, =SRA_ON          @ Sunrise al armed counts as an alarm (bell icon)
     ldrb    r1, [r3]
     orrs    r0, r1
     ldr     r3, =AL_ON
@@ -2937,11 +3121,7 @@ ae_enter:
     push    {r4, lr}
     ldr     r3, =AL_SLOT
     strb    r0, [r3]
-    cmp     r0, #ZSLOT
-    bne     1f
-    bl      zu_load
-    b       2f
-1:  bl      al_slotp
+    bl      al_slotp
     mov     r4, r0
     ldrb    r0, [r4]
     ldr     r3, =AE_ON
@@ -2957,7 +3137,7 @@ ae_enter:
     ldrb    r0, [r4, #4]
     ldr     r3, =AE_MASK
     strb    r0, [r3]
-2:  ldr     r3, =AE_STEP
+    ldr     r3, =AE_STEP
     movs    r0, #0
     strb    r0, [r3]
     bl      ae_redraw
@@ -2978,14 +3158,7 @@ ae_redraw:                       @ pick the screen for AE_STEP and redraw everyt
     movs    r1, #2
     b       1f
 2:  movs    r1, #1
-1:  cmp     r1, #0
-    bne     5f
-    ldr     r3, =AL_SLOT
-    ldrb    r2, [r3]
-    cmp     r2, #ZSLOT
-    bne     5f
-    movs    r1, #3               @ Zulu: time screen with the 24h panel
-5:  ldr     r3, =AE_KIND
+1:  ldr     r3, =AE_KIND
     strb    r1, [r3]
     mov     r4, r1
     ldr     r0, =AL_HM
@@ -3098,13 +3271,7 @@ ae_next:
     cmp     r0, #0
     beq     8f
     b       2f
-1:  cmp     r4, #2
-    bne     11f
-    ldr     r3, =AL_SLOT
-    ldrb    r0, [r3]
-    cmp     r0, #ZSLOT           @ Zulu: no repeat step
-    beq     8f
-11: cmp     r4, #3
+1:  cmp     r4, #3
     bne     3f
     ldr     r3, =AL_FREQ
     ldrb    r0, [r3]
@@ -3130,13 +3297,7 @@ ae_next:
     .thumb_func
 ae_commit:                       @ temps -> alarm, save, re-arm, beep, back to the Alarm menu
     push    {r4, lr}
-    ldr     r3, =AL_SLOT
-    ldrb    r0, [r3]
-    cmp     r0, #ZSLOT
-    bne     2f
-    bl      zu_commit
-    pop     {r4, pc}
-2:  bl      al_slotp
+    bl      al_slotp
     mov     r4, r0
     ldr     r3, =AE_ON
     ldrb    r0, [r3]
@@ -3228,13 +3389,7 @@ ae_render:                       @ ---- arg type T_AE: 0 title, 1 on/off, 2 day 
     ldr     r1, =dayNames
     ldr     r0, [r1, r4]
     b       7f
-1:  ldr     r3, =AL_SLOT
-    ldrb    r0, [r3]
-    cmp     r0, #ZSLOT
-    bne     11f
-    ldr     r0, =zuluStr
-    b       7f
-11: ldr     r0, =alarmSp
+1:  ldr     r0, =alarmSp
     bl      ae_puts
     ldr     r3, =AL_SLOT
     ldrb    r0, [r3]
@@ -3303,7 +3458,8 @@ alMenuItems:
     .word HND_OPEN, STR_ALARM2, ae2View
     .word HND_OPEN, STR_ALARM3, ae3View
     .word HND_OPEN, STR_NAP,    napView
-alMenuCount: .word 4, AL_CUR
+    .word HND_OPEN, STR_SRAL,   sraView
+alMenuCount: .word 5, AL_CUR
 alMenuTitle: .word HND_OPEN, STR_ALARM, 0
 
     .macro AE_VIEW n
@@ -3331,12 +3487,10 @@ ae\n\()Keys:
     AE_VIEW 1
     AE_VIEW 2
     AE_VIEW 3
-    AE_VIEW Z
 
-aeSel:      .word 3, nmAeSel, aeSelList, 4, AE_SELI, AE_KIND   @ select: time / repeat / day / Zulu time screen
-aeSelList:  .word aeTimeBox, 0, aeModeBox, 1, aeDayBox, 2, aeZuBox, 3
-aeZuBox:    .word 2, nmAeBox, aeZuList, 3
-aeZuList:   .word aeTitle, PNL_AL_24H, aeOnOff
+aeSel:      .word 3, nmAeSel, aeSelList, 3, AE_SELI, AE_KIND   @ select: time / repeat / day
+aeSelList:  .word aeTimeBox, 0, aeModeBox, 1, aeDayBox, 2
+
 aeTimeBox:  .word 2, nmAeBox, aeTimeList, 3
 aeTimeList: .word aeTitle, PNL_AL_TIME, aeOnOff
 aeModeBox:  .word 2, nmAeBox, aeModeList, 3
@@ -3498,17 +3652,9 @@ fade_isr:                        @ T16 PWM interrupt (vector), replaces the stoc
     beq     6f
     cmp     r0, #0
     bne     6f
-    ldr     r3, =FOFF            @ faded out: stock off (stops the PWM and this interrupt)
-    movs    r0, #0
+    ldr     r3, =FOFF            @ faded out and dark: the stock off (pins shared with the buzzer port) runs in
+    movs    r0, #2               @ the main context (fade_done from c_tick), never from this top-priority interrupt
     strb    r0, [r3]
-    ldr     r3, =LREQ
-    ldrb    r0, [r3]
-    ldr     r3, =LEN
-    ldrb    r1, [r3]
-    ands    r0, r1
-    bne     6f                   @ switched on again meanwhile
-    bl      LIGHT_UPD
-    b       9f
 6:  ldr     r3, =FCUR
     ldrb    r5, [r3]
 7:  mrs     r2, PRIMASK
@@ -3525,25 +3671,105 @@ fade_isr:                        @ T16 PWM interrupt (vector), replaces the stoc
     msr     PRIMASK, r2
 9:  pop     {r4, r5, pc}
 
-@ ---- Zulu time: second clock (local + ZOFF), bottom row "13:00Z" ----
+    .thumb_func
+    .global fade_done
+fade_done:                       @ 1 s (c_tick): the fade-out reached 0 -> stock off (stops the PWM)
+    push    {r4, lr}
+    ldr     r3, =FOFF
+    ldrb    r0, [r3]
+    cmp     r0, #2
+    bne     9f
+    movs    r0, #0
+    strb    r0, [r3]
+    ldr     r3, =LREQ
+    ldrb    r0, [r3]
+    ldr     r3, =LEN
+    ldrb    r1, [r3]
+    tst     r0, r1
+    bne     9f                   @ switched on again meanwhile
+    bl      LIGHT_UPD
+9:  pop     {r4, pc}
+
+    .thumb_func
+    .global tone_cal_hook
+tone_cal_hook:                   @ replaces 'bl IOSC_CAL' before every note: the calibration blocks ~10 ms in the tone interrupt.
+    ldr     r3, =PWM_RUN         @ With the backlight PWM running IOSC never stops, so the last measured frequency holds
+    ldrb    r3, [r3]
+    cmp     r3, #0
+    beq     1f
+    ldr     r3, =IOSC_HZ
+    ldr     r0, [r3]
+    cmp     r0, #0
+    beq     1f
+    bx      lr
+1:  ldr     r3, =IOSC_CAL + 1
+    bx      r3
+
+    .thumb_func
+    .global iosc_off_hook, fast_off_hook
+iosc_off_hook:                   @ replaces 'bl IOSC_OFF' in CLK_OFF(0): keep IOSC alive while backlight PWM runs
+    ldr     r3, =PWM_RUN
+    ldrb    r3, [r3]
+    cmp     r3, #0
+    beq     1f
+    bx      lr
+1:  ldr     r3, =IOSC_OFF + 1
+    bx      r3
+
+    .thumb_func
+fast_off_hook:                   @ replaces 'bl FAST_OFF' (0x24914): keep IOSC alive while backlight PWM runs
+    ldr     r3, =PWM_RUN
+    ldrb    r3, [r3]
+    cmp     r3, #0
+    beq     1f
+    bx      lr
+1:  ldr     r3, =FAST_OFF + 1
+    bx      r3
+
+@ ---- Zulu time: UTC from the clock, Default TZ and summer time; bottom row "13:00 Z" ----
+
+    .thumb_func
+    .global zu_off
+zu_off:                          @ r0 = minutes the home clock is ahead of UTC (signed)
+    ldr     r3, =DEF_TZ
+    movs    r0, #0
+    ldrsb   r0, [r3, r0]
+    ldr     r3, =DSTZ            @ DST Off: the clock is taken as standard time
+    ldrb    r1, [r3]
+    cmp     r1, #0
+    beq     1f
+    cmp     r1, #3
+    bhi     1f
+    ldr     r3, =DST_ST
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    bne     1f
+    adds    r0, r0, #4           @ summer time
+1:  movs    r1, #15
+    muls    r0, r1
+    bx      lr
 
     .thumb_func
 zu_now:                          @ r0 = Zulu minutes of the day 0..1439
+    push    {r4, lr}
+    bl      zu_off
+    mov     r4, r0
     ldr     r3, =rtcYear
     ldrb    r0, [r3, #4]
     movs    r1, #60
     muls    r0, r1
     ldrb    r1, [r3, #5]
     adds    r0, r0, r1
-    ldr     r3, =ZOFF
-    ldrh    r1, [r3]
-    adds    r0, r0, r1
+    subs    r0, r0, r4
+    bmi     1f
     ldr     r1, =1440
-1:  cmp     r0, r1
-    blo     2f
+    cmp     r0, r1
+    blt     2f
     subs    r0, r0, r1
-    b       1b
-2:  bx      lr
+    b       2f
+1:  ldr     r1, =1440
+    adds    r0, r0, r1
+2:  pop     {r4, pc}
 
     .thumb_func
 zu_hm:                           @ r0 = Zulu minutes -> r0 hour, r1 minute
@@ -3590,75 +3816,28 @@ zu_hide:                         @ replaces bl LROW_HIDE in the bottom-row next-
     bl      al_next              @ hidden while no alarm is on
     lsrs    r0, r0, #31
     pop     {r4, pc}
-2:  ldr     r3, =LROW_HIDE+1
-    bx      r3
-
-    .thumb_func
-    .global ae_enterZ
-ae_enterZ:
-    movs    r0, #ZSLOT
-    ldr     r3, =ae_enter
-    bx      r3
-
-    .thumb_func
-zu_load:                         @ alarm editor temps from Zulu (r4 free)
-    push    {r4, lr}
-    ldr     r3, =ZON
-    ldrb    r0, [r3]
-    ldr     r3, =AE_ON
-    strb    r0, [r3]
-    bl      zu_now
-    bl      zu_hm
-    ldr     r3, =AL_HM
-    strb    r0, [r3]
-    strb    r1, [r3, #1]
-    ldr     r3, =AE_MASK
-    movs    r0, #0
-    strb    r0, [r3]
-    pop     {r4, pc}
-
-    .thumb_func
-zu_commit:                       @ editor -> Zulu: on/off, offset = edited - local time
-    push    {r4, lr}
-    ldr     r3, =AE_ON
-    ldrb    r4, [r3]
-    ldr     r3, =ZON
-    strb    r4, [r3]
-    cmp     r4, #0
-    beq     2f
-    ldr     r3, =AL_HM
-    ldrb    r0, [r3]
-    movs    r1, #60
-    muls    r0, r1
-    ldrb    r1, [r3, #1]
-    adds    r0, r0, r1
-    ldr     r3, =rtcYear
-    ldrb    r1, [r3, #4]
-    movs    r2, #60
-    muls    r1, r2
-    ldrb    r2, [r3, #5]
-    adds    r1, r1, r2
-    subs    r0, r0, r1
-    bpl     1f
-    ldr     r1, =1440
-    adds    r0, r0, r1
-1:  ldr     r3, =ZOFF
-    strh    r0, [r3]
-    b       3f
-2:  ldr     r3, =LROW_IDX        @ Zulu off while shown in the bottom row -> seconds
-    ldrb    r0, [r3]
-    cmp     r0, #ZU_IDX
+2:  cmp     r0, #LOG_IDX
     bne     3f
-    movs    r0, #0
+    ldr     r3, =LR_ST
+    ldrb    r1, [r3]
+    rsbs    r0, r1, #0
+    adcs    r0, r1               @ hidden without an open log
+    bx      lr
+3:  ldr     r3, =LROW_HIDE+1
+    bx      r3
+
+    .thumb_func
+zu_changed:                      @ Zulu switched off while shown in the bottom row -> seconds
+    ldr     r3, =ZON
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    bne     1f
+    ldr     r3, =LROW_IDX
+    ldrb    r1, [r3]
+    cmp     r1, #ZU_IDX
+    bne     1f
     strb    r0, [r3]
-3:  ldr     r0, =zuRec
-    bl      persSave
-    ldr     r0, =beepPat
-    movs    r1, #1
-    movs    r2, #0
-    bl      beep
-    bl      goBack
-    pop     {r4, pc}
+1:  bx      lr
 
     .thumb_func
 boot_zulu:                       @ called from load_hook
@@ -3671,14 +3850,7 @@ boot_zulu:                       @ called from load_hook
     bls     1f
     movs    r0, #0
     strb    r0, [r3]
-1:  ldr     r3, =ZOFF
-    ldrh    r0, [r3]
-    ldr     r1, =1440
-    cmp     r0, r1
-    blo     2f
-    movs    r0, #0
-    strh    r0, [r3]
-2:  pop     {r4, pc}
+1:  pop     {r4, pc}
 
 @ ---- Time-date > DST: Off / EU (CET: last Sunday of March 02:00 -> 03:00, of October 03:00 -> 02:00) / USA / Australia ----
 
@@ -3711,9 +3883,11 @@ dst_sun:                         @ r0 = day, r1 = lowest date of the wanted Sund
 
     .thumb_func
 dst_want:                        @ r0 = 1 if the current local date/time is in summer time, r7 = &DST_ST
-    push    {r4, r5, r6, lr}
     ldr     r3, =DSTZ            @ rule: {spring month, its Sunday from, fall month, its Sunday from, repeated hour, south}
     ldrb    r0, [r3]
+    .thumb_func
+dst_want_r:                      @ the same for the region r0 = 1..3
+    push    {r4, r5, r6, lr}
     subs    r0, r0, #1
     movs    r1, #6
     muls    r0, r1
@@ -3813,6 +3987,7 @@ dst_main:                        @ replaces bl TIME_DISPATCH(flags) in the 1 s t
     bl      tcx_tick
     bl      ep_tick
     bl      c_tick
+    bl      nx_tick
     ldr     r3, =MF_ON           @ Mag. field view: redraw every second
     ldrb    r1, [r3]
     ldr     r3, =ABS_ON          @ Abs. pres. / Mag. field view: show the latest sample
@@ -3896,7 +4071,7 @@ dst_tick:                        @ shift the hour when the summer/winter state c
 @ ---- watch face icons: battery blinks while the backlight is lit or the compass measures, bell blinks while the stopwatch / countdown runs in the background ----
 
     .thumb_func
-bell_cond:                       @ r0 = 1 while the stopwatch or countdown runs (any screen except their own views), General > Timer ind. On
+bell_cond:                       @ r0 = 1 while a log records or the stopwatch / countdown runs (any screen except their own views), General > Timer ind. On
     ldr     r3, =TIND
     ldrb    r0, [r3]
     cmp     r0, #0
@@ -3907,6 +4082,11 @@ bell_cond:                       @ r0 = 1 while the stopwatch or countdown runs 
     ldr     r3, =CD_RUN          @ != 0 = countdown running
     ldrb    r1, [r3]
     orrs    r0, r1
+    ldr     r3, =LR_ST           @ 1 = a log is recording
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    beq     8f
+    cmp     r0, #0
     beq     9f
     ldr     r3, =VIEW_SP
     ldrb    r1, [r3]
@@ -4248,19 +4428,56 @@ abs_render:                      @ ---- arg type T_ABS: absolute pressure "1013.
     push    {r4, lr}
     ldr     r3, =ABSP
     ldrh    r0, [r3]
-    movs    r1, #10
-    bl      divmod
-    movs    r4, r1
-    movs    r1, #1
-    ldr     r2, =0xffff          @ PRINT_NUM prints dashes above this maximum
-    bl      printNum
-    movs    r0, #'.'
-    bl      putChar
-    movs    r0, r4
-    movs    r1, #1
-    movs    r2, #0xff
-    bl      printNum
+    bl      mem_pres
     pop     {r4, pc}
+
+    .thumb_func
+abu_r:                           @ T_FN: "hPa" / "inHg"
+    push    {lr}
+    ldr     r3, =PUNIT
+    ldrb    r1, [r3]
+    ldr     r0, =hpaStr
+    cmp     r1, #1
+    bne     1f
+    ldr     r0, =inhgStr
+1:  bl      ae_puts
+    pop     {pc}
+
+@ ---- General > Reset settings: the watch restarts 5 s later, so an unreadable record is enough for the defaults ----
+
+    .equ EE_OUR0,     0x1E0           @ our records (settings, saved references, bearings, PINs)
+    .equ EE_OUR1,     0x2C0
+
+    .thumb_func
+    .global rst_hook
+rst_hook:                        @ replaces bl REPLACE_VIEW in the "Yes" handler
+    push    {r0, r4, r5, lr}
+    sub     sp, #16
+    movs    r0, #0
+    mvns    r0, r0
+    mov     r3, sp
+    str     r0, [r3]
+    str     r0, [r3, #4]
+    str     r0, [r3, #8]
+    str     r0, [r3, #12]
+    ldr     r4, =EE_OUR0
+    ldr     r5, =EE_OUR1
+1:  mov     r0, r4
+    mov     r1, sp
+    movs    r2, #16
+    bl      EE_WRITE
+    adds    r4, #16
+    cmp     r4, r5
+    blo     1b
+    ldr     r3, =MEM_MAGIC       @ logs and the 10-day history: boot_e starts them empty
+    movs    r0, #0
+    str     r0, [r3]
+    add     sp, #16
+    pop     {r0, r4, r5}
+    pop     {r3}
+    mov     lr, r3
+    ldr     r3, =REPLACE_VIEW+1
+    bx      r3
 
 @ ---- Compass > North: Magnetic ignores the declination ----
 
@@ -4292,11 +4509,19 @@ appsChildren:
 appsItems:  .word HND_OPEN, STR_STORMD, sdView
             .word HND_OPEN, STR_TIDE,   tdView
             .word HND_OPEN, STR_EPOCH,  epView
-appsCount:  .word 3, APPS_CUR
+            .word HND_OPEN, STR_TALLY,  tlView
+            .word HND_OPEN, STR_BOIL,   bpAppView
+            .word HND_OPEN, STR_LEVEL,  lvView
+            .word HND_OPEN, STR_O2,     o2View
+            .word HND_OPEN, STR_SUNC,   suView
+            .word HND_OPEN, STR_POSFIX, pxView
+            .word HND_OPEN, STR_PIN,    pinView
+            .word HND_OPEN, STR_MORSE,  mrView
+appsCount:  .word 11, APPS_CUR
 appsTitle:  .word HND_OPEN, STR_APPS, 0
 
     .global flView
-flView:     .word nmFlView, flChildren, 0x1e04
+flView:     .word nmFlView, flChildren, 4                 @ no automatic return
 flChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, flPanel
@@ -4320,7 +4545,7 @@ flValueArgs: .word flValueArg
 flValueArg: .word T_FL, 0
 
     .global abpView
-abpView:    .word nmAbpView, abpChildren, 0x1e04
+abpView:    .word nmAbpView, abpChildren, 4                 @ no automatic return
 abpChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, abpPanel
@@ -4345,7 +4570,7 @@ abpUnit:    .word 0, nmAbpView, FLD_MINUTE, abpUnitData
 abpUnitData: .word 10, abpUnitObj, STY_TPL_BOTTOM
 abpUnitObj: .word STR_TPL_ARG0, abpUnitArgs, 1
 abpUnitArgs: .word abpUnitArg
-abpUnitArg: .word T_STR, hpaStr
+abpUnitArg: .word T_FN, abu_r
 
 @ ---- watch face: ALTI / BARO / DIVE underline from the barometer profile (0x45) ----
 
@@ -4369,7 +4594,7 @@ ab_water:                        @ replaces bl AB_SET(2 / 0) when the watch goes
     .ltorg
 
     .align  2
-zuRec:      .word 3, ZON, zuDefault, EE_ZULU          @ on, offset lo, offset hi
+zuRec:      .word 3, ZON, zuDefault, EE_ZULU          @ on, 2 unused bytes
 zuDefault:  .byte 0, 0, 0
 fadeDivTab: .byte 1, 2, 8, 8, 8, 12, 16, 20   @ CLGIOSC.IOSCFQ 1/2/8/8/8/12/16/20 MHz -> PWM (IOSC/2500/20) periods per 50 ms
     .align  2
@@ -4404,20 +4629,24 @@ devTitle:   .word HND_OPEN, STR_DEVELOPER, 0
 gen_items:
     .incbin "gen/gen_items.bin"
     .word HND_OPEN, STR_ALOCK, akView
+    .word HND_OPEN, STR_HOLD, hdView
+    .word HND_OPEN, STR_AEXIT, axView
     .word HND_OPEN, STR_INDS, indView                   @ Indicators: Batt. ind., Drain ind., Timer ind.
     .word HND_OPEN, STR_BATTC, bcView
     .word HND_OPEN, STR_DEVELOPER, devMenuView
     .global gen_count
-gen_count:  .word GEN_N+4, GEN_CURSOR
+gen_count:  .word GEN_N+6, GEN_CURSOR
     .global gena_items
 gena_items:
     .incbin "gen/gena_items.bin"
     .word HND_OPEN, STR_ALOCK, akView
+    .word HND_OPEN, STR_HOLD, hdView
+    .word HND_OPEN, STR_AEXIT, axView
     .word HND_OPEN, STR_INDS, indView                   @ Indicators: Batt. ind., Drain ind., Timer ind.
     .word HND_OPEN, STR_BATTC, bcView
     .word HND_OPEN, STR_DEVELOPER, devMenuView
     .global gena_count
-gena_count: .word GENA_N+4, GENA_CURSOR
+gena_count: .word GENA_N+6, GENA_CURSOR
 
 
 @ ---- snooze length and Off (no snooze: "Turn off?" instead of "Snooze?") ----
@@ -4516,7 +4745,8 @@ calRec:     .word 1, CAL, 0, EE_CAL          @ persObj: size, ram, default, eepr
     .global td_items                        @ Time-date menu, + Calibration, + Seconds ring
 td_items:
     .incbin "gen/td_items.bin", 0, 24     @ original items Time, Dual time
-    .word HND_OPEN, STR_ZULU,        aeZView             @ Zulu time (next to Dual time)
+    .word HND_OPEN, STR_DEFTZ,       defTzView           @ Default TZ
+    .word HND_OPEN, STR_ZULU,        zuSetView           @ Zulu time On / Off
     .incbin "gen/td_items.bin", 24, 12    @ original item Date
     .word HND_OPEN, STR_CALRTC,      calView             @ Calibr. RTC
     .word HND_OPEN, STR_TCXO,        tcxView             @ TCXO RTC
@@ -4526,7 +4756,7 @@ td_items:
     .word HND_OPEN, STR_ALLIGHT,     ltView              @ Alarm light
     .word HND_OPEN, STR_DST,         dsView              @ DST
     .global td_count
-td_count:   .word TD_N+8, TD_CURSOR
+td_count:   .word TD_N+9, TD_CURSOR
 
     .global calView
 calView:    .word nmView, calChildren, 0x1e07
@@ -4576,19 +4806,32 @@ lowerTemp:
     .word nxaView                         @ next alarm (hidden while no alarm is on)
     .word prsView                         @ sea-level pressure
     .word altView                         @ live altitude (fast sampling only while shown)
+    .word logFView                        @ open log (hidden without one)
     .global lowerListEnd
 lowerListEnd:
     .global battView
-battView:   .word nmBattView, battChildren, 2
+battView:   .word nmBattView, battChildren, 3
 battChildren:
     .word HND_PANEL, 0, PNL_DATE_TOP               @ date on top (as the seconds view)
+    .word HND_PANEL, 0, battIcP
     .word HND_PANEL, 0, battPanel
 dateOnlyView: .word nmDateOnlyView, dateOnlyChildren, 2   @ date on top, bottom row empty
 dateOnlyChildren:
     .word HND_PANEL, 0, PNL_DATE_TOP
     .word HND_PANEL, 0, PNL_SEC_EMPTY             @ blank bottom band (as expired seconds)
+battIcP:    .word 0, nmBattPanel, FLD_MINUTE, battIcData
+battIcData: .word 8, battIcRing, 45 << 8, BATT_IC_POS
+battIcRing: .word 45, battIcPts
+battIcPts:
+    .byte 2,25, 3,25, 4,25, 5,25, 6,25, 7,25, 8,25, 9,25
+    .byte 2,26, 3,26, 4,26, 5,26, 6,26, 7,26, 8,26, 9,26
+    .byte 2,27, 3,27, 4,27, 5,27, 6,27, 7,27, 8,27, 9,27
+    .byte 2,28, 3,28, 4,28, 5,28, 6,28, 7,28, 8,28, 9,28
+    .byte 2,29, 3,29, 4,29, 5,29, 6,29, 7,29, 8,29, 9,29
+    .byte 10,26, 10,27, 10,28, 12,26, 12,29
+    .align  2
 battPanel:  .word 0, nmBattPanel, FLD_MINUTE, battData   @ redraw every minute
-battData:   .word 10, battObj, STY_TPL_BOTTOM      @ bottom band
+battData:   .word 10, battObj, icoSty      @ bottom band
 battObj:    .word STR_TPL_ARG0, battArgs, 1
 battArgs:   .word battArg
 battArg:    .word T_BATT, 0
@@ -4840,6 +5083,29 @@ strtab:
 strPrIdx:
     .word prStr
     .word indsStr
+    .word volStr
+    .word btQStr
+    .word srAlStr
+    .word defTzStr
+    .word dtLocStr
+    .word tallyStr
+    .word boilStr
+    .word levelStr
+    .word morseStr
+    .word memStr
+    .word memAbStr
+    .word logbkStr
+    .word logRecStr
+    .word recIvStr
+    .word autoExitStr
+    .word tiltStr
+    .word deleteStr
+    .word o2Str
+    .word suncStr
+    .word pinMemStr
+    .word stormSensStr
+    .word holdStr
+    .word posFixStr
     .global strtabEnd
 strtabEnd:
 
@@ -4850,7 +5116,6 @@ corium:
     .include "gen/version.inc"
 ppmStr:     .asciz " ppm"
 sdStr:      .asciz "s/d "
-battLabel:  .asciz "Batt: "
 brightness: .asciz "Brightness"
 contrastStr: .asciz "Contrast"
 durationStr: .asciz "Duration"
@@ -4898,14 +5163,22 @@ dstStr:     .asciz "DST"
 absPresStr: .asciz "Abs. pres."
 northStr:   .asciz "North"
 autoLockStr: .asciz "Auto-lock"
+autoExitStr: .asciz "Auto exit"
 appsStr:    .asciz "Apps"
 emptyStr:   .asciz "Empty"
 flashStr:   .asciz "Flashlight"
 trueStr:    .asciz "True"
 magStr:     .asciz "Magnetic"
 hpaStr:     .asciz "hPa"
+inhgStr:    .asciz "inHg"
+asF8Str:    .asciz "26 ft"
+asF10Str:   .asciz "33 ft"
+asF15Str:   .asciz "49 ft"
+asF20Str:   .asciz "66 ft"
 nmnoView:   .asciz "appNorthSettingView"
 nmakView:   .asciz "appAutoLockSettingView"
+nmaxView:   .asciz "appAutoExitSettingView"
+nmzuSetView: .asciz "appZuluTimeSettingView"
 nmdrView:   .asciz "appDrainIndSettingView"
 nmtiView:   .asciz "appTimerIndSettingView"
 nmrsView:   .asciz "appRaiseSensSettingView"
@@ -4981,6 +5254,10 @@ nmUnit:     .asciz "appRtcCalUnitPanel"
 
     .include "corium_b.s"
     .include "corium_c.s"
+    .include "corium_d.s"
+    .include "corium_e.s"
+    .include "corium_f.s"
+    .include "corium_g.s"
 
     .if (lowerZu - lowerList) / 4 - ZU_IDX
     .error "ZU_IDX does not match the bottom-row list"

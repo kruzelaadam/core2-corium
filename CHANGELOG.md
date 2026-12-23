@@ -2,6 +2,131 @@
 
 Release notes of every Corium version, newest first. Each version is built from the official Suunto Core 2 Application firmware 1.14.2.
 
+## Corium 1.7.2 (23.12.2026)
+
+Corium 1.7.2 is a feature release of Corium, an alternative firmware for the Suunto Core 2.
+This release brings the log and logbook of the first Suunto Core, tilt compensation and saved bearings for the compass, dive time and max depth, and four new apps.
+
+### Clock
+
+- Fixed: the long press circle always starts at 3 o'clock, in every mode
+- Fixed: Dual time keeps the chosen country and the Custom time after a restart
+- The altitude row measures every second. After a minute without a key it slows down to every 10 seconds to save power
+- Countdown: Repeat? is confirmed with NEXT or DOWN
+- Fixed: the countdown or stopwatch icon no longer covers the year in the date. The year is hidden while the icon is shown
+- Fixed: BACK to the countdown or stopwatch row shows it and UP pauses it, the same as with DOWN
+- Fixed: a quick tap on BACK also switches the bottom row
+- Fixed: Sunrise al. calculates today's sunrise when opened and no longer shows 00:00
+- Fixed: the next alarm row shows Sunrise al. also when Nap alarm is not running
+- The next alarm row, Nap alarm, Sunrise al., Hourly beep and Tide wave follow Time format. Tide wave also follows Date format
+- The bell icon also blinks while a log records. Turn it off with Timer ind.
+
+### Alti-baro
+
+- Log like on the first Suunto Core: the Log row in ALTI, BARO and DIVE. UP starts and stops, hold DOWN marks a lap, hold UP closes a stopped log
+- An open log has its own bottom row on the watch face, like the stopwatch: UP pauses and continues, DOWN goes to the next row. BACK while paused closes the log, it stays in the Logbook
+- The icon next to UP shows that UP controls the log: start, or pause while recording
+- Fixed: the bottom row of BARO shows the pressure again instead of a second small graph
+- While a log is open, ALTI and BARO also have rows with the height difference, ascent and descent
+- Memory > Logbook: the last 10 logs with summaries, laps and a scrolling graph. Logs can be locked (up to 9) and deleted
+- A log holds up to 64 laps, the next one shows Max 64 laps
+- Memory > Rec interval: 1, 5, 10, 30 or 60 seconds. After the time shown below the log goes on at half the rate, it never stops by itself
+- The log measures only when it stores a value. Storm alarm and the switching between altitude and pressure work as without a log
+- Storm sens.: pressure drop in 3 hours that starts the Storm alarm, 2 to 6 hPa. The default stays 4 hPa
+- The Storm alarm screen stays until you confirm it with DOWN, NEXT or BACK, also with locked buttons
+- Save ref moved to Settings > Alti-baro > Reference
+- Save ref: Delete empties a Custom slot after a confirmation
+- Save ref and Alt. alarm use the chosen altitude unit. Holding UP or DOWN changes the value one step at a time, after about 2 more seconds ten times faster
+- Fixed: an armed Alt. alarm no longer rings by mistake after a restart
+- Altitudes above 10000 ft fit on every screen
+- Abs. pres., Storm sens., Sensitivity, Temp offset, Boiling pt. and TCXO RTC follow the chosen units
+- Memory > Alti-baro: UP goes to newer values, DOWN to older ones, the same as in the Logbook
+- Logs and history survive a restart, but not a battery change or a firmware update
+
+### Compass
+
+- Fixed: Mag. field falls asleep after the Compass > Sleep time also after it was woken up. While asleep it shows UP: wake
+- Memory: three Custom bearings with Set, Save, Edit and Delete. Set locks the bearing and opens the compass
+- Tilt 3D: On corrects the heading when the watch is not held level. After turning it on, tilt the watch to the sides for a few seconds so it can learn. Uses more power while the compass runs. Reset forgets what it learned and leaves On or Off as it was
+- Tilt 3D: hold the watch upright in front of you like a camera and the compass shows the direction you look in. It switches over at about 50 degrees
+- Fixed: the compass no longer falls asleep during calibration, and the light follows the compass sleep time
+
+### Dive
+
+- Dive row: dive time, starts under water, stops at the surface and adds up
+- Max row: deepest point. Both reset when you leave DIVE
+
+### Apps
+
+- Press O2: oxygen pressure at the current altitude in % of sea level
+- Sun compass: point 12 at the sun, the wide mark on the circle is north
+- Position fix: aim at two landmarks, enter the bearing and distance between them from the map, and read how far and in which direction from them you are
+- PIN memory: up to 10 PINs of up to 8 digits, with Edit and Delete. The list goes round. PINs are not encrypted, anyone holding the watch can read them
+- Tally: hold UP to reset, the same as in the stopwatch. The count stays until you reset it or the watch restarts
+- Press O2, Boiling pt. and Level show Sleep and stop measuring after 5 minutes without a key. UP or DOWN wakes them
+- Level: NEXT switches X, Y and Z. Z shows the horizon with the watch held upright
+- Fixed: an alarm no longer resets Storm dist., Morse and Level. The Storm dist. measurement goes on in the background
+- Storm dist. shows miles when the altitude is in feet
+- Tide wave, Storm dist., Level, Mag. field and Bluetooth? show an arrow next to every button that works
+
+### System
+
+- Hold time: length of a long press, 1.0, 1.5, 2.0 or 2.5 seconds. The circle follows it
+- Repeat?, Delete? and Bluetooth? all use NEXT for yes and BACK for no. In Repeat? and Bluetooth? DOWN, the button next to Yes, works as well
+- Settings survive switching the watch off, only the time and the current altitude or pressure need to be set again
+- Reset settings now also clears everything added by Corium: settings, saved references and bearings, PINs, logs and history
+- Renamed: Nap alarm, Epoch time, Sun compass and PIN memory, written like the original menus
+- About: EEPROM and RAM usage below Battery. About stays open, it no longer returns to the watch face by itself
+- Fixed: a button pressed in the last second before the backlight goes out now keeps it on
+- Sync App removed from Settings > General, Update stays
+
+## Corium 1.6.1 (23.12.2026)
+
+Corium 1.6.1 is a feature release of Corium, an alternative firmware for the Suunto Core 2.
+This release adds the Memory known from the first Suunto Core (altitude history, log recorder, logbook), four new apps, volume, sunrise alarm, Dual time by city, a button lock that works in every mode, Auto exit and a one-step Zulu time.
+
+### Display
+
+- Watch face bottom line: Next alarm is now a bell icon and Battery a filled battery icon with the percentage, both centred under the time
+- Fixed: the backlight no longer flickers in the rhythm of tones
+
+### Clock
+
+- Default TZ in Settings > General > Time-date: your home time zone, in steps of 15 minutes
+- Dual time: choose a continent and a city, or Custom to set the time by hand. The city follows its own summer time when DST is on
+- Zulu time is now only On or Off: UTC comes from the clock, Default TZ and DST. Please check Default TZ (default UTC+1) and DST. With DST Off the clock is taken as standard time
+- Sunrise al. in Tools > Alarm: up to 60 minutes before or after sunrise
+- Epoch uses the same UTC as Zulu time, also with Zulu time off
+- Fixed: Epoch sometimes showed a number too low by 65536
+
+### Alti-baro
+
+- Memory in Settings > Alti-baro, with four parts:
+- Memory > Alti-baro: 10 days of altitude or pressure, one sample every 30 minutes
+- Memory > Log recorder: UP starts and pauses, DOWN marks a lap, NEXT on a paused log saves it. It keeps recording in the background
+- Memory > Logbook: the last 10 logs with View, Lock and Delete. A new log replaces the oldest unlocked one
+- Memory > Rec interval: 1, 5, 10, 30 or 60 seconds, with the remaining recording time
+- Logs and history survive a restart, but not a battery change or a firmware update
+
+### Sounds
+
+- Volume in Settings > Tones: 1 to 10 with a preview beep. Alarms stay audible at 1
+
+### Apps
+
+- Tally: a counter, UP adds, DOWN subtracts, hold NEXT resets
+- Boiling pt.: boiling point of water at the current altitude
+- Level: spirit level, NEXT switches the axis
+- Morse: Encode shows the code of a letter or digit (UP and DOWN browse), Decode reads UP (short press = dot, hold = dash) and DOWN clears. NEXT switches
+- Flashlight and Apps stay open, they no longer return to the watch face by themselves. Flashlight still switches off after 5 minutes. Mag. field follows Auto exit to save the battery
+
+### System
+
+- Button lock: hold Light in TIME, ALTI, BARO, COMPASS, DIVE, Tools, Apps and while the stopwatch or countdown runs. The circle shows while holding and the padlock icon while locked. Menus and settings that return by themselves, and Flashlight, cannot be locked
+- Auto exit in Settings > General: Off, 10, 30 (default) or 60 seconds until menus and settings return to the watch face
+- Bluetooth? question before Sync and Update, also when opened by holding DOWN + BACK
+- Fixed: the unit under the value is right immediately after opening Auto-lock
+
 ## Corium 1.4.2 (22.12.2026)
 
 Corium 1.4.2 is a feature release of Corium, an alternative firmware for the Suunto Core 2.

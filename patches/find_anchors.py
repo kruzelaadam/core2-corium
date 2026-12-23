@@ -281,11 +281,16 @@ def locate_all(ref, P, tgt):
         ("GENA_VIEW", "appGeneralSettingsMenuWithAppView"),
         ("TEST_VIEW", "appTestMenuView"),
         ("AB_VIEW", "appAltiBaroSettingsMenuView"),
+        ("REF_VIEW", "appReferenceSettingsMenuView"),
         ("TOOLS_VIEW", "appToolMenuView"),
     ):
         hits = tgt.find_named_obj(name, name_field_off=0)
         record("SITE", k, hits[0] if len(hits) == 1 else None,
                "named '%s'" % name if len(hits) == 1 else "named hits=%d" % len(hits))
+
+    hits = [tgt.find_named_obj("appAbout%sView" % n, name_field_off=0) for n in ("Sw", "Serial", "Model", "Hw", "Bt", "Cmiit", "Fcc", "Ic", "Anatel")]
+    ok = all(len(h) == 1 for h in hits)
+    record("SITE", "ABOUT_VIEWS", [h[0] for h in hits] if ok else None, "About screens" if ok else "About screens: not all found")
 
     for k, name in (
         ("VIEW_OTA", "appBtOtaConnectView"),     # General > Update (OTA)
@@ -585,6 +590,8 @@ def locate_all(ref, P, tgt):
                 "EE_ALERTS", "EE_APPL", "EE_CSLEEP", "EE_ALARMS", "EE_SNOOZE", "EE_ALLIGHT", "EE_FADE", "EE_ZULU", "EE_ALREF", "EE_ALSTEP", "EE_DST", "EE_NORTH", "EE_ALOCK",
                 "EE_DRAIN", "EE_BIND", "EE_IND", "EE_REFS", "EE_NAP", "EE_TIND", "EE_HB", "EE_SNZC", "EE_TOFF", "EE_RTWS", "EE_ABSENS", "EE_TCXO", "EE_TIDE", "EE_AALT", "FLD_CRIT",
                 "EE_CDRPT", "EE_DSTZ", "EE_BATTC", "EE_PMODE", "EE_ATONE",
+                "EE_VOL", "EE_TALLY", "EE_SRA", "EE_TZ", "EE_RECIV",
+                "EE_AEXIT", "EE_DTOFF", "EE_AZ", "EE_TILT", "EE_TILTZ", "EE_PIN", "EE_STORMS", "EE_HOLD",
                 "LED_BIT"):
         record("IDS", idk, P.IDS[idk], "carried over (verify on major change)")
     for k in ("T16_PWM", "LED_PORT", "CLG_IOSC"):
@@ -645,10 +652,15 @@ def locate_all(ref, P, tgt):
         ("BL_AL_OFF", "AL_OFF"),
         ("BL_SNZ_RING", "AL_SHOW"),
         ("BL_SNZ_OPEN", "OPEN_VIEW"),
+        ("BL_STORM_OPEN", "STORM_OPEN"),
+        ("BL_RESET_YES", "REPLACE_VIEW"),
         ("BL_AL_LIGHT", "LIGHT_ON"),
         ("BL_LROW_HIDE", "LROW_HIDE"),
+        ("BL_LROW_INIT", "LROW_OBJ_INIT"),
         ("BL_AB_NOTIFY", "NOTIFY"),
         ("BL_TIME_DISPATCH", "TIME_DISPATCH"),
+        ("BL_HEAD_CALC", "HEAD_CALC"),
+        ("BL_MAG_START", "MAG_START"),
     ):
         m, note = match_code(ref, tgt, P.SITE[k], lengths=(40, 32, 24, 16), pre=12)
         if m is not None:
@@ -670,6 +682,15 @@ def locate_all(ref, P, tgt):
                 got.append(m)
         record("SITE", k, got if len(got) == len(P.SITE[k]) else None,
                "BL->%s %d/%d" % (target_fn_key, len(got), len(P.SITE[k])))
+    got = []
+    for va, fn in zip(P.SITE["BL_ROWS_INIT"], ("ALTI_SEL_INIT", "BARO_SEL_INIT", "DIVE_SEL_INIT")):
+        m, _ = match_code(ref, tgt, va, lengths=(40, 32, 24, 16), pre=12)
+        if m is not None and decode_bl(tgt, m) == res["FUNC"].get(fn):
+            got.append(m)
+    record("SITE", "BL_ROWS_INIT", got if len(got) == 3 else None, "BL->*_SEL_INIT %d/3" % len(got))
+    vt = res["FUNC"].get("VIEW_TMO")
+    calls = [va for va in range(LOAD, LOAD + 0x40000, 2) if vt is not None and decode_bl(tgt, va) == vt]
+    record("SITE", "BL_VIEW_TMO", calls if len(calls) == len(P.SITE["BL_VIEW_TMO"]) else None, "callers of VIEW_TMO: %d" % len(calls))
     # PWM interrupt vector: the vector-table word holding PWM_ISR|1
     isr = res["FUNC"].get("PWM_ISR")
     vec = [va for va in range(LOAD, LOAD + 0x100, 4) if isr is not None and tgt.u32(va) == isr | 1]
@@ -684,9 +705,11 @@ def locate_all(ref, P, tgt):
     for k, want in (("CS_LIM1", 0x21B4), ("CS_LIM2", 0x22B4), ("LROW_FB_RESET", 0x7181),
                     ("DEPTH_MAX_BLT", 0xDB02), ("ALT_IDX_CMP", 0x2910), ("ALT_IDX_MAX", 0x200F),
                     ("AL_DISMISS_BNE", 0xD106), ("SNZ_ARM", 0x2005), ("SNZ_RELOAD", 0x2005), ("DECL_SIGN", 0x200F), ("IRQ_PWM_PRIO", 0x2103),
-                    ("SNZ_REP_ARM", 0x200C), ("TEMP_STORE", 0x8800), ("CROWN_STEP", 0x310B), ("RTW_PARAM", 0xA804)):
+                    ("SNZ_REP_ARM", 0x200C), ("TEMP_STORE", 0x8800), ("CROWN_STEP", 0x310B),
+                    ("HOLD_INIT1", 0x200F), ("HOLD_INIT2", 0x210F), ("HOLD_GATE", 0x7800), ("STORM_CMP", 0x1A40),
+                    ("PRES_REQ_IN", 0x0006), ("PROF_IN", 0x4C00), ("HOLD_LEFT", 0x4D00), ("RTW_PARAM", 0xA804)):
         m, note = match_code(ref, tgt, P.SITE[k], lengths=(32, 24, 16), pre=8)
-        if m is not None and tgt.u16(m) != want:
+        if m is not None and tgt.u16(m) & (0xFF00 if k in ("HOLD_LEFT", "PROF_IN") else 0xFFFF) != want:
             m, note = None, "opcode 0x%04X != 0x%04X" % (tgt.u16(m), want)
         if m is not None and k in ("SNZ_REP_ARM", "TEMP_STORE") and tgt.u16(m + 2) & 0xFF00 != 0x4900:
             m, note = None, "next opcode 0x%04X != ldr r1,=" % tgt.u16(m + 2)
@@ -708,10 +731,10 @@ def locate_all(ref, P, tgt):
 
     # ---- 12. RAM addresses via literal transfer ----
     for k, ref_ram in P.RAM.items():
-        if k == "UP_ICON":
+        if k in ("UP_ICON", "UP_ICON_SEL"):
             # only referenced from panel data: appClockUpperRightIconSelectPanel = {3, name, list, n, var}
             hits = tgt.find_named_obj("appClockUpperRightIconSelectPanel", name_field_off=4)
-            val = tgt.u32(hits[0] + 16) if len(hits) == 1 else None
+            val = tgt.u32(hits[0] + (16 if k == "UP_ICON" else 20)) if len(hits) == 1 else None
             record("RAM", k, val, "var of appClockUpperRightIconSelectPanel" if val else "panel hits=%d" % len(hits))
             continue
         if k == "FREE_RAM":
@@ -720,6 +743,24 @@ def locate_all(ref, P, tgt):
             continue
         val, note = find_ram_via_refs(ref, tgt, ref_ram, res["FUNC"], P.FUNC)
         record("RAM", k, val, note)
+
+    # members of structures: no literal of their own
+    for k, rec, off in (("CS_OFFS", (18, 0x35), 1), ("SUN_LAT", (5, 0xA3), 10)):
+        hits = [tgt.u32(h + 4) for h in tgt.find_all(struct.pack("<I", rec[0]), step=4)
+                if tgt.in_flash(h + 12) and tgt.u32(h + 8) == 0 and tgt.u32(h + 12) == rec[1] and tgt.u32(h + 4) >> 16 == 0x2000]
+        record("RAM", k, hits[0] + off if len(hits) == 1 else None, "persObj size %d ee 0x%X + %d (verify)" % (rec[0], rec[1], off))
+        missing[:] = [m for m in missing if not m.startswith("RAM.%s (no" % k)]
+    # selects used by code: transfer every literal that points to them
+    for k in ("ALTI_ROWS", "BARO_ROWS", "DIVE_ROWS", "MODE_SEL"):
+        vals = set()
+        for lit in ref.find_u32_refs(P.DATA[k]):
+            try:
+                tl, tv, _ = transfer_literal(ref, tgt, lit)
+            except Exception:
+                continue
+            if tl is not None:
+                vals.add(tv)
+        record("DATA", k, vals.pop() if len(vals) == 1 else None, "literals: %d values" % len(vals))
 
     # ---- 13. FIELD_TAB: field getter table {1, getter, arg} x n; fields 0x0C and 0x0D are {1, GET_U8, AL_ON} ----
     ft = None
@@ -806,6 +847,15 @@ def locate_all(ref, P, tgt):
         m, _ = match_code(ref, tgt, va, lengths=(40, 32, 24, 16), pre=12)
         if m is not None and decode_bl(tgt, m) == res["FUNC"].get("LROW_NEXT"):
             got.append(m)
+    lp = tgt.find_named_obj("appClockUpperRightIconSelectPanel", name_field_off=4)
+    record("SITE", "UP_ICON_PNL", lp[0] if len(lp) == 1 else None, "icon select panel hits=%d" % len(lp))
+    ba = tgt.find_named_obj("appClockBackArrowSelectPanel", name_field_off=4)
+    record("SITE", "BACK_ARR_PNL", ba[0] if len(ba) == 1 else None, "back arrow select panel hits=%d" % len(ba))
+    m, note = match_code(ref, tgt, P.SITE["LROW_ICON_CLR"], lengths=(40, 32, 24, 16), pre=12)
+    if m is not None and (tgt.u16(m) != 0x7720 or tgt.u16(m + 2) != 0x2102):
+        m, note = None, "not 'strb r0,[r4,#28]; movs r1,#2'"
+    record("SITE", "LROW_ICON_CLR", m, note)
+    record("SITE", "UP_ICON_LIST", tgt.u32(lp[0] + 8) if len(lp) == 1 else None, "icon select list hits=%d" % len(lp))
     record("SITE", "BL_LROW_NEXT", got if len(got) == len(P.SITE["BL_LROW_NEXT"]) else None,
            "BL->LROW_NEXT %d/%d" % (len(got), len(P.SITE["BL_LROW_NEXT"])))
     m, note = match_code(ref, tgt, P.SITE["LOCK_VIEW_CMP"], lengths=(32, 24, 16), pre=8)
@@ -854,6 +904,61 @@ def locate_all(ref, P, tgt):
         if m is not None and decode_bl(tgt, m) != res["FUNC"].get(fn):
             m, note = None, "not bl %s" % fn
         record("SITE", k, m, note)
+
+    m, note = match_code(ref, tgt, P.FUNC["IOSC_OFF"], lengths=(32, 24, 16), pre=0)
+    record("FUNC", "IOSC_OFF", m, note)
+    m, note = match_code(ref, tgt, P.SITE["BL_IOSC_OFF"], lengths=(32, 24, 16), pre=8)
+    if m is not None and decode_bl(tgt, m) != res["FUNC"].get("IOSC_OFF"):
+        m, note = None, "not bl IOSC_OFF"
+    record("SITE", "BL_IOSC_OFF", m, note)
+    m, note = match_code(ref, tgt, P.SITE["TOOL_FRAME_CHK"], lengths=(32, 24, 16), pre=8)
+    record("SITE", "TOOL_FRAME_CHK", m, note)
+    m, note = match_code(ref, tgt, P.FUNC["UDIV"], lengths=(32, 24, 16), pre=0)
+    record("FUNC", "UDIV", m, note)
+    m, note = match_code(ref, tgt, P.SITE["BL_BZ_DUTY"], lengths=(32, 24, 16), pre=8)
+    if m is not None and decode_bl(tgt, m) != res["FUNC"].get("UDIV"):
+        m, note = None, "not bl UDIV"
+    record("SITE", "BL_BZ_DUTY", m, note)
+    vs = tgt.find_named_obj("appBtSyncSyncView", 0)
+    record("DATA", "VIEW_SYNC", vs[0] if len(vs) == 1 else None, "named view hits=%d" % len(vs))
+    si = sorted(tgt.find_u32_refs(res["DATA"]["VIEW_SYNC"])) if res["DATA"].get("VIEW_SYNC") else []
+    record("SITE", "SYNC_ITEMS", si if len(si) == 2 else None, "VIEW_SYNC menu refs=%d" % len(si))
+    vr = tgt.find_named_obj("appRootView", 0)
+    record("DATA", "VIEW_ROOT", vr[0] if len(vr) == 1 else None, "named view hits=%d" % len(vr))
+    lt_ref = res["SITE"].get("LOCK_KEYS_REF")
+    lt_fn = (tgt.u32(tgt.u32(lt_ref)) & ~1) if lt_ref else None
+    record("FUNC", "LOCK_TOGGLE", lt_fn, "lockKeys[0].fn" if lt_fn else "not found")
+    ft = res["DATA"].get("FIELD_TAB")
+    sr_hm = tgt.u32(ft + 0x1D * 12 + 8) if ft else None
+    record("RAM", "SR_HM", sr_hm, "FIELD_TAB[0x1D].arg" if sr_hm else "not found")
+    t_unit = tgt.u32(ft + 0x35 * 12 + 8) if ft else None
+    record("RAM", "TEMP_UNIT", t_unit, "FIELD_TAB[0x35].arg" if t_unit else "not found")
+    dt_hm = tgt.u32(ft + 0x19 * 12 + 8) if ft else None
+    record("RAM", "DT_HM", dt_hm, "FIELD_TAB[0x19].arg" if dt_hm else "not found")
+    for k in ("EE_WRITE", "DT_APPLY", "DT_SAVE", "IMU_READ", "IMU_SENS_EN", "FAST_OFF", "BZ_SET"):
+        m, note = match_code(ref, tgt, P.FUNC[k], lengths=(32, 24, 16), pre=0)
+        record("FUNC", k, m, note)
+    bz = res["FUNC"].get("BZ_SET")
+    bz_calls = []
+    if bz:
+        for off in range(0, len(tgt.b) - 4, 2):
+            va = LOAD + off
+            if decode_bl(tgt, va) == bz:
+                bz_calls.append(va)
+    record("SITE", "BL_BZ_SET", bz_calls if len(bz_calls) == 2 else None, "bl BZ_SET hits=%d" % len(bz_calls))
+    fo = res["FUNC"].get("FAST_OFF")
+    fo_calls = []
+    if fo:
+        for off in range(0, len(tgt.b) - 4, 2):
+            va = LOAD + off
+            if decode_bl(tgt, va) == fo:
+                fo_calls.append(va)
+    record("SITE", "BL_FAST_OFF", fo_calls if len(fo_calls) == 4 else None, "bl FAST_OFF hits=%d" % len(fo_calls))
+    dtr = tgt.find_u32_refs(res["DATA"]["VIEW_DT_SET"]) if res["DATA"].get("VIEW_DT_SET") else []
+    record("SITE", "DT_SET_LIT", dtr[0] if len(dtr) == 1 else None, "VIEW_DT_SET literal refs=%d" % len(dtr))
+    for k, nm in (("SET_VIEW", "appSettingsMenuView"), ("SETS_VIEW", "appSettingsMenuWithSyncView")):
+        h = tgt.find_named_obj(nm, 0)
+        record("SITE", k, h[0] if len(h) == 1 else None, "named view hits=%d" % len(h))
 
     return res, notes, missing
 

@@ -25,6 +25,12 @@ top_is:                          @ r0 = view -> r0 = 1 when it is the top of the
     .global c_tick
 c_tick:                          @ 1 s from dst_main (main context)
     push    {r4, lr}
+    bl      app_tick
+    bl      fade_done
+    bl      mem_tick
+    bl      lv_bpa_tick
+    bl      dt_dst_tick
+    bl      lk_icon_tick
     ldr     r0, =cdRpView        @ Countdown repeat question: live time left
     bl      top_is
     cmp     r0, #0
@@ -82,6 +88,8 @@ boot_c:                          @ from the settings load: 1.4.2 state
     movs    r0, #0xff
     ldr     r3, =RA_MIN
     strb    r0, [r3]
+    ldr     r3, =ALM_BELL_POS
+    strb    r0, [r3]
     ldr     r0, =bcRec
     bl      persLoad
     ldr     r0, =atRec
@@ -134,7 +142,8 @@ boot_c:                          @ from the settings load: 1.4.2 state
     strb    r0, [r3]
     ldr     r0, =dzRec
     bl      persSave
-2:  pop     {r4, pc}
+2:  bl      boot_d
+    pop     {r4, pc}
 
 @ ---- Tools > Countdown: Repeat (hold UP in the countdown screen) ----
 @ With Repeat on the countdown does not stop at zero: it reloads the set time and keeps
@@ -228,7 +237,7 @@ cd_reload_hook:                  @ replaces bl CD_RELOAD at zero
 9:  pop     {r4, pc}
 
     .thumb_func
-cd_yes:                          @ DOWN: keep repeating
+cd_yes:                          @ NEXT: keep repeating
     push    {r4, lr}
     bl      SND_STOP
     movs    r0, #0
@@ -290,20 +299,22 @@ cd_rq_r:                         @ T_FN: countdown repeat question title
 @ ---- hold UP in the stopwatch / countdown setting: the long-press circle (spinner state 5, UP alone) ----
 
 @ ---- Crown spinner shown late: a short Light / DOWN / BACK tap no longer swaps the seconds ring for the spinner ----
-    .equ SPIN_SHOW, 24               @ 2 spinner ticks (~200 ms) before the ring area turns into the spinner
 
     .thumb_func
     .global sel_spin
-sel_spin:                        @ selector 0x76 (stock: ldrb r0,[r0]): spinner flag && CPROG >= SPIN_SHOW
+sel_spin:                        @ selector 0x76 (stock: ldrb r0,[r0]): spinner flag && CPROG >= hold_show (2 ticks, ~200 ms)
     ldrb    r0, [r0]
     cmp     r0, #0
     beq     1f
-    ldr     r1, =CPROG
-    ldrb    r1, [r1]
+    push    {r2, lr}
+    bl      hold_show
+    ldr     r2, =CPROG
+    ldrb    r2, [r2]
     movs    r0, #0
-    cmp     r1, #SPIN_SHOW
-    blo     1f
+    cmp     r2, r1
+    blo     2f
     movs    r0, #1
+2:  pop     {r2, pc}
 1:  bx      lr
 
     .thumb_func
@@ -313,6 +324,7 @@ spin_tick_ntf:                   @ replaces bl NOTIFY(0x77) in the spinner tick:
     bl      notify
     movs    r0, #0x76
     bl      notify
+    bl      gl_spin_draw
     pop     {r4, pc}
 
     .thumb_func
@@ -877,6 +889,13 @@ bg_lo_r:
     b       bg_row
 
     .thumb_func
+up_clr_r:                        @ T_FN: no icon at UP -> empty, then the date over it
+    push    {r3, lr}
+    movs    r0, #FLD_DATE
+    bl      notify
+    pop     {r3, pc}
+
+    .thumb_func
 bp_r:                            @ T_FN: bottom row "1013.2 hPa" / "29.92 inHg" (sea level)
     push    {r4, r5, lr}
     bl      SLP_GET
@@ -1323,16 +1342,18 @@ cdKeys:
     .incbin "gen/cd_keys.bin"
 
     .global cdRpView
-cdRpView:   .word nmCdRpView, cdRpChildren, 0x1e05
+cdRpView:   .word nmCdRpView, cdRpChildren, 0x1e06
 cdRpChildren:
     .word HND_PANEL, 0, cdRpPanel
     .word HND_PANEL, 0, PNL_ARROW_L
+    .word HND_PANEL, 0, PNL_ARROW_R
     .word HND_PANEL, 0, PNL_ARROW_D
     .word HND_KEYS,  0, cdRpKeysRef
     .word HND_PANEL, 0, PNL_SNZ_FRAME
-cdRpKeysRef: .word cdRpKeys, 3
+cdRpKeysRef: .word cdRpKeys, 4
 cdRpKeys:
-    .word cd_yes,     0x49            @ DOWN = Yes (as Snooze?)
+    .word cd_yes,     0x51            @ NEXT = Yes
+    .word cd_yes,     0x49            @ DOWN too: "Yes" is printed next to it
     .word cd_no,      0x59            @ BACK = No
     .word cd_rp_exit, 0x04
 cdRpPanel:  .word 2, nmCdRpView, cdRpList, 3
@@ -1412,7 +1433,7 @@ al_next:                         @ -> r0 = hour * 60 + minute of the next alarm 
     ldr     r3, =NAP_ON          @ Nap armed: rings at NAP_H:NAP_M
     ldrb    r0, [r3]
     cmp     r0, #1
-    bne     9f
+    bne     7f
     ldr     r3, =NAP_H
     ldrb    r1, [r3]
     movs    r2, #60
@@ -1425,6 +1446,20 @@ al_next:                         @ -> r0 = hour * 60 + minute of the next alarm 
     ldr     r2, =1440
     adds    r0, r0, r2
 6:  cmp     r0, r7
+    bge     7f
+    mov     r7, r0
+    str     r1, [sp]
+7:  ldr     r3, =SRA_ON          @ Sunrise al armed: rings at sunrise + offset
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     9f
+    bl      sra_target_min
+    mov     r1, r0
+    subs    r0, r1, r6
+    bgt     8f
+    ldr     r2, =1440
+    adds    r0, r0, r2
+8:  cmp     r0, r7
     bge     9f
     str     r1, [sp]
 9:  ldr     r0, [sp]
@@ -1432,10 +1467,8 @@ al_next:                         @ -> r0 = hour * 60 + minute of the next alarm 
     pop     {r4, r5, r6, r7, pc}
 
     .thumb_func
-alm_r:                           @ T_FN: "ALARM 15:00"
+alm_r:                           @ T_FN: "15:00" / "3:00pm", centred under the time (the bell and its colon are almBellP)
     push    {r4, lr}
-    ldr     r0, =almStr
-    bl      ae_puts
     bl      al_next
     cmp     r0, #0
     bge     1f
@@ -1444,14 +1477,7 @@ alm_r:                           @ T_FN: "ALARM 15:00"
     pop     {r4, pc}
 1:  movs    r1, #60
     bl      divmod
-    mov     r4, r1
-    movs    r1, #2
-    bl      pnum
-    movs    r0, #':'
-    bl      putChar
-    mov     r0, r4
-    movs    r1, #2
-    bl      pnum
+    bl      clk_hm
     pop     {r4, pc}
 
     .thumb_func
@@ -1498,11 +1524,15 @@ alt_r:                           @ T_FN: "1234 m" / "4049 ft"
     cmp     r5, #1
     bne     4f
     ldr     r0, =altFtStr
-4:  bl      ae_puts
+4:  ldr     r1, =10000
+    cmp     r4, r1
+    blt     5f
+    adds    r0, r0, #1           @ 5 digits: no space
+5:  bl      ae_puts
     pop     {r4, r5, pc}
 
     .thumb_func
-alt_tick:                        @ 1 s (c_tick): fast altitude sampling while the face shows the altitude row
+alt_tick:                        @ 1 s (c_tick): altitude sampling while the face shows the altitude row: every second, 1 min without a key: every 10 s
     push    {r4, lr}
     ldr     r4, =ALR_ON
     ldr     r3, =VIEW_SP
@@ -1515,6 +1545,9 @@ alt_tick:                        @ 1 s (c_tick): fast altitude sampling while th
     ldrb    r0, [r3]
     cmp     r0, #ALT_IDX
     bne     5f
+    bl      row_slow
+    cmp     r0, #0
+    bne     9f
     ldrb    r0, [r4]
     cmp     r0, #0
     bne     1f
@@ -1535,17 +1568,26 @@ alt_tick:                        @ 1 s (c_tick): fast altitude sampling while th
     beq     9f
     cmp     r0, #2
     beq     9f
+    ldr     r3, =NX_FLD          @ Press O2 / Boiling pt. opened within this second: theirs now
+    ldrb    r0, [r3]
+    cmp     r0, #1
+    beq     9f
+    ldr     r3, =LV_ON
+    ldrb    r0, [r3]
+    cmp     r0, #1
+    beq     9f
     bl      ALTI_OFF
 9:  pop     {r4, pc}
 
     .align  2
     .ltorg
 
-    .global nxaView, prsView, altView
-nxaView:    .word nmNxaView, nxaChildren, 2
+    .global nxaView, prsView, altView, almBellData
+nxaView:    .word nmNxaView, nxaChildren, 3
 nxaChildren:
     .word HND_PANEL, 0, PNL_DATE_TOP
-    .word HND_PANEL, 0, almPanel
+    .word HND_PANEL, 0, almBellP
+    .word HND_PANEL, 0, almSel
 prsView:    .word nmPrsView, prsChildren, 2
 prsChildren:
     .word HND_PANEL, 0, PNL_DATE_TOP
@@ -1554,14 +1596,41 @@ altView:    .word nmAltView, altChildren, 2
 altChildren:
     .word HND_PANEL, 0, PNL_DATE_TOP
     .word HND_PANEL, 0, altPanel
-    TXTP almPanel, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, alm_r
+almBellP:   .word 0, nmAlmBell, FLD_MINUTE, almBellData
+almBellData: .word 8, almBellRing, 29 << 8, ALM_BELL_POS
+almBellRing: .word 29, almBellPts
+almBellPts:
+    .byte 7,24
+    .byte 6,25, 7,25, 8,25
+    .byte 5,26, 6,26, 7,26, 8,26, 9,26
+    .byte 5,27, 6,27, 7,27, 8,27, 9,27
+    .byte 5,28, 6,28, 7,28, 8,28, 9,28
+    .byte 4,29, 5,29, 6,29, 7,29, 8,29, 9,29, 10,29
+    .byte 7,30
+    .byte 12,26, 12,29                     @ colon
+    .align  2
+    .global icoSty
+icoSty:     .byte 4,0,0xe8,0, 14,0,22,7, 0,0x40,0,0   @ STY_TPL_BOTTOM narrowed to x 14..35: same centre, spares the icon left of it
+    TXTP almPanel, FLD_MINUTE, icoSty, T_FN, alm_r
+almWSty:    .byte 4,0,0xe8,0, 14,0,36,7, 0,0x40,0,0   @ x 14..49 for "12:45pm"
+    TXTP almWPanel, FLD_MINUTE, almWSty, T_FN, alm_r
+upIconL:    .word upClrP, 0, UPI_PLAY1, 1, UPI_PAUSE1, 2, UPI_PLAY2, 3, UPI_PAUSE2, 4   @ watch-face icon at UP: stock four
+            .word UPI_PLAY1, 5, UPI_PAUSE1, 6                                               @ + paused / recording log
+    .global upIconL
+@ replaces the empty icon panel of the watch face: its box wipes the end of the date with the year, so the date is drawn again
+    TXTP upClrP, FIELD, upClrSty, T_FN, up_clr_r
+    .global upClrP
+upClrSty:   .byte 4,0,0xe8,0, 43,0,5,7, 0,0x02,0,0     @ as the stock empty panel
+almSel:     .word 3, nmAlmSel, almSelL, 3, ALM_SELI, TIME_FMT   @ 24 h centred under the time, 12 h needs the width
+almSelL:    .word almPanel, 1, almWPanel, 0, almWPanel, 2
     TXTP altPanel, FIELD, STY_TPL_BOTTOM, T_FN, alt_r
-almStr:     .asciz "ALARM "
 almOffStr:  .asciz "Off"
 altNoStr:   .asciz "----"
 altMStr:    .asciz " m"
 altFtStr:   .asciz " ft"
 nmNxaView:  .asciz "appNextAlarmLowerView"
+nmAlmSel:   .asciz "appNextAlarmPanel"
+nmAlmBell:  .asciz "appNextAlarmBellPanel"
 nmPrsView:  .asciz "appPressureLowerView"
 nmAltView:  .asciz "appAltitudeLowerView"
     .align  2

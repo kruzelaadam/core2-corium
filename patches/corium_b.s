@@ -8,7 +8,8 @@
     .equ ALM_IDX,    TEMP_IDX+2       @ bottom-row index of the next alarm view (hidden while no alarm is on)
     .equ PRS_IDX,    TEMP_IDX+3       @ bottom-row index of the sea-level pressure view
     .equ ALT_IDX,    TEMP_IDX+4       @ bottom-row index of the live altitude view
-    .equ LROW_N,     TEMP_IDX+5       @ bottom-row views (stock + battery, date, Zulu, temperature, graph, alarm, pressure, altitude)
+    .equ LOG_IDX,    TEMP_IDX+5       @ bottom-row index of the log view (hidden without an open log)
+    .equ LROW_N,     TEMP_IDX+6       @ bottom-row views (stock + battery, date, Zulu, temperature, graph, alarm, pressure, altitude, log)
     .equ REF_NONE,   0x8000           @ empty Save ref slot
     .equ REF_MIN,    -500             @ altitude range of the stock reference editor
     .equ REF_MAX,    9000
@@ -318,22 +319,12 @@ nap_mid_r:                       @ T_FN: "On" / "Off" or "30 min"
     pop     {r4, pc}
 
     .thumb_func
-nap_hm:                          @ r0 = h, r1 = m: "at 14:05"
-    push    {r4, lr}
-    mov     r4, r1
-    push    {r0}
+nap_hm:                          @ r0 = h, r1 = m: "at 14:05" / "at 2:05pm"
+    push    {r0, r1, r4, lr}
     ldr     r0, =napAtStr
     bl      ae_puts
-    pop     {r0}
-    movs    r1, #2
-    movs    r2, #0xff
-    bl      printNum
-    movs    r0, #':'
-    bl      putChar
-    mov     r0, r4
-    movs    r1, #2
-    movs    r2, #0xff
-    bl      printNum
+    pop     {r0, r1}
+    bl      clk_hm
     pop     {r4, pc}
 
     .thumb_func
@@ -457,7 +448,7 @@ aa_save:
 aa_side:                         @ r0 = target -> r0 = 1 if the current altitude is at / above it
     push    {r4, lr}
     sxth    r4, r0
-    bl      ALT_GET
+    bl      alt_iso              @ every second: leaves no trace in the Altimeter / Barometer switching
     sxth    r0, r0
     cmp     r0, r4
     blt     1f
@@ -481,6 +472,11 @@ aa_tick:                         @ 1 s: ring once when the altitude crosses the 
     ldrb    r1, [r4, #1]         @ AA_SIDE
     cmp     r0, r1
     beq     9f
+    cmp     r1, #2               @ first look after a restart: no ring, the reference starts anew
+    bne     1f
+    strb    r0, [r4, #1]
+    b       9f
+1:
     movs    r0, #0               @ crossed: off (rings once)
     strb    r0, [r4]
     bl      aa_save
@@ -659,14 +655,52 @@ hb_title_r:                      @ T_FN: "Hourly beep" / "Start time" / "End tim
     pop     {r4, pc}
 
     .thumb_func
-hb_hour:                         @ r0 = hour -> "07:00"
+hb_hour:                         @ r0 = hour -> "07:00" / "7:00am"
     push    {r4, lr}
-    movs    r1, #2
-    movs    r2, #0xff
-    bl      printNum
-    ldr     r0, =hbZeroStr
-    bl      ae_puts
+    movs    r1, #0
+    bl      clk_hm
     pop     {r4, pc}
+
+    .thumb_func
+hb_h1:                           @ r0 = hour -> "7" / "7am"
+    push    {r4, lr}
+    mov     r4, r0
+    ldr     r3, =TIME_FMT
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    beq     2f
+    bl      h12
+    movs    r1, #1
+    bl      pnum
+    mov     r0, r4
+    bl      ampm
+    pop     {r4, pc}
+2:  movs    r1, #1
+    bl      pnum
+    pop     {r4, pc}
+
+    .thumb_func
+h12:                             @ r0 = 0..23 -> 12, 1..11
+    cmp     r0, #12
+    blo     1f
+    subs    r0, #12
+1:  cmp     r0, #0
+    bne     2f
+    movs    r0, #12
+2:  bx      lr
+
+    .thumb_func
+ampm:                            @ r0 = 0..23: "am" / "pm"
+    push    {lr}
+    cmp     r0, #12
+    ldr     r0, =amStr
+    blo     1f
+    ldr     r0, =pmStr
+1:  bl      ae_puts
+    pop     {pc}
+
+    .align  2
+    .ltorg
 
     .thumb_func
 hb_mid_r:                        @ T_FN: mode word, or the hour being set
@@ -689,7 +723,7 @@ hb_mid_r:                        @ T_FN: mode word, or the hour being set
     pop     {r4, pc}
 
     .thumb_func
-hb_bot_r:                        @ T_FN: "7-22 h" for Custom on the first screen
+hb_bot_r:                        @ T_FN: "7-22 h" / "7am-10pm" for Custom on the first screen
     push    {r4, lr}
     ldr     r3, =HB_STEP
     ldrb    r0, [r3]
@@ -700,15 +734,15 @@ hb_bot_r:                        @ T_FN: "7-22 h" for Custom on the first screen
     cmp     r0, #2
     bne     9f
     ldrb    r0, [r4, #1]
-    movs    r1, #1
-    movs    r2, #0xff
-    bl      printNum
+    bl      hb_h1
     movs    r0, #'-'
     bl      putChar
     ldrb    r0, [r4, #2]
-    movs    r1, #1
-    movs    r2, #0xff
-    bl      printNum
+    bl      hb_h1
+    ldr     r3, =TIME_FMT
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    bne     9f
     ldr     r0, =hbHStr
     bl      ae_puts
 9:  pop     {r4, pc}
@@ -766,7 +800,8 @@ aa_ud:                           @ r0 = step in m (step 1), toggles On/Off in st
     eors    r0, r1
     strb    r0, [r3]
     b       8f
-2:  ldr     r4, =AA_EDIT
+2:  bl      hold_mul
+    ldr     r4, =AA_EDIT
     movs    r1, #0
     ldrsh   r1, [r4, r1]
     adds    r0, r0, r1
@@ -786,8 +821,8 @@ aa_up1:
     movs    r1, #1
     b       aa_ud
     .thumb_func
-aa_up10:
-    movs    r0, #10
+aa_uph:                          @ held
+    movs    r0, #1
     movs    r1, #0
     b       aa_ud
     .thumb_func
@@ -797,8 +832,8 @@ aa_dn1:
     movs    r1, #1
     b       aa_ud
     .thumb_func
-aa_dn10:
-    movs    r0, #10
+aa_dnh:
+    movs    r0, #1
     rsbs    r0, r0, #0
     movs    r1, #0
     b       aa_ud
@@ -866,18 +901,23 @@ aa_onoff_r:                      @ T_FN: "On" / "Off"
     pop     {r4, pc}
 
     .thumb_func
-aa_alt_print:                    @ r0 = s16 metres, signed
-    push    {r4, lr}
-    sxth    r4, r0
-    cmp     r4, #0
-    bge     1f
-    movs    r0, #'-'
-    bl      putChar
-    rsbs    r4, r4, #0
-1:  mov     r0, r4
-    movs    r1, #1
-    bl      pnum
-    pop     {r4, pc}
+aa_alt_print:                    @ r0 = s16 metres, signed: printed in the chosen altitude unit
+    push    {lr}
+    sxth    r0, r0
+    bl      mem_alt
+    pop     {pc}
+
+    .thumb_func
+alt_u_r:                         @ T_FN: "m" / "ft"
+    push    {lr}
+    ldr     r0, =mStr
+    ldr     r3, =ALT_UNIT
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    bne     1f
+    ldr     r0, =altFtStr+1
+1:  bl      ae_puts
+    pop     {pc}
 
     .thumb_func
 aa_info_r:                       @ T_FN: "at 1234 m" while armed
@@ -895,8 +935,8 @@ aa_info_r:                       @ T_FN: "at 1234 m" while armed
     ldr     r3, =AA_ALT
     ldrh    r0, [r3]
     bl      aa_alt_print
-    ldr     r0, =spMStr
-    bl      ae_puts
+    movs    r0, #0
+    bl      mem_unit
 9:  pop     {r4, pc}
 
     .thumb_func
@@ -922,6 +962,9 @@ lock_view_cmp:                   @ replaces 'ldr r1,=appClockSnoozeView; cmp r0,
     cmp     r0, r1
     beq     1f
     ldr     r1, =cdRpView        @ Countdown repeat question
+    cmp     r0, r1
+    beq     1f
+    ldr     r1, =stmAlView
     cmp     r0, r1
     beq     1f
     ldr     r1, =VIEW_SNOOZE
@@ -997,7 +1040,25 @@ lrow_back:                       @ short BACK on the watch face: previous bottom
     ldr     r3, =LROW_OBJ        @ stock BACK clears a finished timer / resets a stopped stopwatch shown there: leave it alone
     ldr     r2, =LROW_IDX
     ldrb    r4, [r2]
-    ldrb    r1, [r3, #4]
+    cmp     r4, #LOG_IDX         @ paused log: close it, its row goes away
+    bne     3f
+    ldr     r2, =LR_ST
+    ldrb    r2, [r2]
+    cmp     r2, #2
+    bne     2f
+    bl      lr_reset
+    ldr     r3, =LROW_OBJ
+    ldrb    r5, [r3, #6]         @ the row shown before
+    mov     r0, r5
+    bl      lrow_vis
+    cmp     r0, #0
+    bne     4f
+    mov     r0, r5
+    movs    r1, #1
+    bl      lrow_step
+    mov     r5, r0
+    b       4f
+3:  ldrb    r1, [r3, #4]
     cmp     r4, r1
     bne     1f
     ldrb    r1, [r3, #26]
@@ -1018,8 +1079,9 @@ lrow_back:                       @ short BACK on the watch face: previous bottom
     subs    r1, r1, #1
     bl      lrow_step
     mov     r5, r0               @ target
-    cmp     r5, r4
+4:  cmp     r5, r4
     beq     9f
+    mov     r0, r5
     movs    r1, #0
     subs    r1, r1, #1
     bl      lrow_step
@@ -1037,6 +1099,7 @@ lrow_back:                       @ short BACK on the watch face: previous bottom
     ldr     r0, =LOWER_PNL
     movs    r1, #1
     bl      modeFwd
+    bl      LROW_POST            @ the icon at UP follows the new row, as after DOWN
 9:  pop     {r4, r5, r6, pc}
 
     .align  2
@@ -1344,13 +1407,19 @@ sd_stop:
 
     .thumb_func
     .global sd_enter
-sd_enter:
+sd_enter:                        @ 0x05 opened (0x01 comes also after an alarm screen on top: the measurement goes on)
     push    {r4, lr}
     ldr     r3, =SD_ST
     movs    r0, #0
     strb    r0, [r3]
     ldr     r3, =SD_T
     strh    r0, [r3]
+    movs    r0, #1
+    pop     {r4, pc}
+
+    .thumb_func
+sd_show:
+    push    {r4, lr}
     movs    r0, #FIELD
     bl      notify
     movs    r0, #1
@@ -1358,7 +1427,7 @@ sd_enter:
 
     .thumb_func
     .global sd_exit
-sd_exit:
+sd_exit:                         @ 0x06 closed for good (0x04 comes also when an alarm covers it)
     push    {r4, lr}
     bl      sd_stop
     ldr     r3, =SD_ST
@@ -1407,7 +1476,7 @@ sd_ms:                           @ r0 = elapsed ms
     bx      lr
 
     .thumb_func
-sd_val_r:                        @ T_FN: seconds "3.4" while timing, then km "1.17"
+sd_val_r:                        @ T_FN: seconds "3.4" while timing, then km / mi "1.17"
     push    {r4, lr}
     bl      sd_ms
     ldr     r3, =SD_ST
@@ -1422,20 +1491,26 @@ sd_val_r:                        @ T_FN: seconds "3.4" while timing, then km "1.
 2:  ldr     r1, =343             @ speed of sound, m/s: ms * 343 = mm
     muls    r0, r1
     ldr     r1, =10000           @ -> 10 m units
-    bl      divmod
+    ldr     r3, =ALT_UNIT
+    ldrb    r3, [r3]
+    cmp     r3, #1
+    bne     3f
+    ldr     r1, =16093           @ -> 0.01 mi
+3:  bl      divmod
     movs    r1, #2
     bl      pdec
     pop     {r4, pc}
 
     .thumb_func
-sd_unit_r:                       @ T_FN: "sec" / "km"
+sd_unit_r:                       @ T_FN: "sec" / "km" / "mi"
     push    {r4, lr}
     ldr     r0, =secStr
     ldr     r3, =SD_ST
     ldrb    r1, [r3]
     cmp     r1, #2
     bne     1f
-    ldr     r0, =kmStr
+    bl      px_unit
+    pop     {r4, pc}
 1:  bl      ae_puts
     pop     {r4, pc}
 
@@ -1513,7 +1588,7 @@ mf_exit:                         @ leaving Mag. field always stops the sensor (t
     pop     {r4, pc}
 
     .thumb_func
-mf_unit_r:                       @ T_FN: "uT" / "Compass off" while the sensor sleeps
+mf_unit_r:                       @ T_FN: "uT" / "UP: wake" while the sensor sleeps
     push    {r4, lr}
     ldr     r0, =utStr
     ldr     r3, =CS_RUN
@@ -1570,7 +1645,7 @@ mf_val_r:                        @ T_FN: "48.3" (uT)
     .align  2
     .ltorg
 
-@ ---- Alti-baro > Save ref: Custom 1..3 = Set / Save / Edit ----
+@ ---- Alti-baro > Reference > Save ref: Custom 1..3 = Set / Save / Edit ----
 
     .thumb_func
 ref_apply:                       @ r0 = altitude (m): set it as the reference, as the stock editor's confirm does
@@ -1629,7 +1704,7 @@ slot_next1:
     .global slot_next2
 slot_next2:
     movs    r0, #2
-slot_next:                       @ NEXT in a Custom N menu: item 0 Set, 1 Save, 2 Edit
+slot_next:                       @ NEXT in a Custom N menu: item 0 Set, 1 Save, 2 Edit, 3 Delete
     push    {r4, r5, lr}
     ldr     r3, =REF_SLOT
     strb    r0, [r3]
@@ -1656,11 +1731,20 @@ slot_next:                       @ NEXT in a Custom N menu: item 0 Set, 1 Save, 
     b       8f
 2:  bl      ALT_GET              @ Save the current altitude
     bl      ref_clamp
-    strh    r0, [r5]
+7:  strh    r0, [r5]
     bl      refs_save
 8:  bl      goBack
     b       9f
-3:  ldrh    r0, [r5]             @ Edit
+3:  cmp     r4, #2
+    beq     5f
+    ldrh    r0, [r5]             @ Delete: ask first
+    ldr     r1, =REF_NONE
+    cmp     r0, r1
+    beq     9f                   @ already empty
+    movs    r0, #CF_REF
+    bl      cf_open
+    b       9f
+5:  ldrh    r0, [r5]             @ Edit
     ldr     r1, =REF_NONE
     cmp     r0, r1
     bne     4f
@@ -1668,8 +1752,8 @@ slot_next:                       @ NEXT in a Custom N menu: item 0 Set, 1 Save, 
 4:  bl      ref_clamp
     ldr     r3, =REF_EDIT
     strh    r0, [r3]
-    ldr     r0, =refEdView
-    bl      openView
+    ldr     r0, =refEdView       @ in place of the menu: one level of the view stack stays free for an alarm
+    bl      REPLACE_VIEW
 9:  movs    r0, #1
     pop     {r4, r5, pc}
 
@@ -1693,23 +1777,13 @@ ref_up1:
     movs    r0, #1
     b       ref_step
     .thumb_func
-    .global ref_up10
-ref_up10:
-    movs    r0, #10
-    b       ref_step
-    .thumb_func
     .global ref_dn1
 ref_dn1:
     movs    r0, #1
     rsbs    r0, r0, #0
-    b       ref_step
-    .thumb_func
-    .global ref_dn10
-ref_dn10:
-    movs    r0, #10
-    rsbs    r0, r0, #0
 ref_step:
     push    {r4, lr}
+    bl      hold_mul
     ldr     r4, =REF_EDIT
     movs    r1, #0
     ldrsh   r1, [r4, r1]
@@ -1751,19 +1825,11 @@ ref_title_r:                     @ T_FN: "Custom N"
 
     .thumb_func
 ref_val_r:                       @ T_FN: edited altitude, signed
-    push    {r4, lr}
+    push    {lr}
     ldr     r3, =REF_EDIT
-    movs    r4, #0
-    ldrsh   r4, [r3, r4]
-    cmp     r4, #0
-    bge     1f
-    movs    r0, #'-'
-    bl      putChar
-    rsbs    r4, r4, #0
-1:  mov     r0, r4
-    movs    r1, #1
-    bl      pnum
-    pop     {r4, pc}
+    ldrh    r0, [r3]
+    bl      aa_alt_print
+    pop     {pc}
 
     .thumb_func
     .global boot_b
@@ -1820,6 +1886,9 @@ boot_b:                          @ from boot_ge: batch B state
     strb    r0, [r3]
     ldr     r0, =aaRec
     bl      persLoad
+    ldr     r3, =AA_SIDE
+    movs    r0, #2
+    strb    r0, [r3]
     ldr     r3, =AA_ON
     ldrb    r0, [r3]
     cmp     r0, #1
@@ -1854,13 +1923,13 @@ boot_b:                          @ from boot_ge: batch B state
     .endm
 
 lrowOrd:                                    @ bottom-row cycling order: Seconds, Dual time, Zulu, sunrise .. moon,
-    .byte 0, 1, ZU_IDX                      @ next alarm, timer, stopwatch, battery, date, temperature, graph,
+    .byte 0, 1, ZU_IDX                      @ next alarm, timer, stopwatch, log, battery, date, temperature, graph,
     .set lri, 2                             @ pressure, altitude
     .rept LOWER_N-4
     .byte lri
     .set lri, lri+1
     .endr
-    .byte ALM_IDX, LOWER_N-2, LOWER_N-1
+    .byte ALM_IDX, LOWER_N-2, LOWER_N-1, LOG_IDX
     .byte LOWER_N, LOWER_N+1, TEMP_IDX, TEMP_IDX+1, PRS_IDX, ALT_IDX
 lrowOrdEnd:
     .if lrowOrdEnd - lrowOrd - LROW_N
@@ -1913,7 +1982,7 @@ anaKeys:
     .word abt_open, 0x49
 
     .global abtView
-abtView:    .word nmAbtView, abtChildren, 0x1e07
+abtView:    .word nmAbtView, abtChildren, 8       @ About stays open
 abtChildren:
     .word HND_PANEL, 0, abtLabel
     .word HND_PANEL, 0, abtPct
@@ -1922,26 +1991,30 @@ abtChildren:
     .word HND_PANEL, 0, PNL_ARROW_U
     .word HND_KEYS,  0, abtKeysRef
     .word HND_PANEL, 0, PNL_FRAME
-abtKeysRef: .word abtKeys, 3
+    .word HND_PANEL, 0, PNL_ARROW_D
+abtKeysRef: .word abtKeys, 4
 abtKeys:
     .word ANA_K_BACK, 0x59
     .word ANA_K_TOP,  0x5c
     .word abt_up,     0x41
+    .word abm_ee,     0x49            @ DOWN -> EEPROM -> RAM
 abtLabel:   .word 4, nmAbtView, STR_BATTERY, STY_LABEL_TOP
     TXTP abtPct, FLD_MINUTE, STY_TPL_MID, T_FN, abt_pct_r
     TXTP abtMv, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, abt_mv_r
 
     .global sdView
-sdView:     .word nmSdView, sdChildren, 0x1e04
+sdView:     .word nmSdView, sdChildren, 5                 @ no automatic return
 sdChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, sdPanel
     .word HND_KEYS,  0, sdKeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
-sdKeysRef:  .word sdKeys, 5
+    .word HND_PANEL, 0, PNL_ARROW_R
+sdKeysRef:  .word sdKeys, 6
 sdKeys:
-    .word sd_enter, 0x01
-    .word sd_exit,  0x04
+    .word sd_enter, 0x05
+    .word sd_show,  0x01
+    .word sd_exit,  0x06
     .word sd_next,  0x51
     .word cal_back, 0x59
     .word cal_top,  0x5c
@@ -1961,17 +2034,15 @@ aaChildren:
     .word HND_PANEL, 0, PNL_ARROW_U
     .word HND_PANEL, 0, PNL_ARROW_R
     .word HND_PANEL, 0, PNL_ARROW_D
-aaKeysRef:  .word aaKeys, 11
+aaKeysRef:  .word aaKeys, 9
 aaKeys:
     .word aa_enter,  0x01
     .word nap_exit,  0x04
     .word aa_next,   0x51
     .word aa_up1,    0x40
-    .word aa_up10,   0x43
-    .word aa_up10,   0x45
+    .word aa_uph,    0x45
     .word aa_dn1,    0x48
-    .word aa_dn10,   0x4b
-    .word aa_dn10,   0x4d
+    .word aa_dnh,    0x4d
     .word aa_back,   0x59
     .word cal_top,   0x5c
 aaSel:      .word 3, nmAaSel, aaSelList, 2, AA_SELI, AA_STEP
@@ -1984,7 +2055,7 @@ aaTitle:    .word 4, nmAaView, STR_AA, STY_LABEL_TOP
     TXTP aaOnOff, FIELD, STY_TPL_MID, T_FN, aa_onoff_r
     TXTP aaInfo, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, aa_info_r
     TXTP aaVal, FIELD, STY_TPL_BIG_MID, T_FN, aa_val_r
-    TXTP aaUnit, FLD_MINUTE, STY_TPL_BOTTOM, T_STR, mStr
+    TXTP aaUnit, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, alt_u_r
 aaRec:      .word 4, AA_ON, aaDefault, EE_AALT
 aaDefault:  .byte 0, 0, 0x00, 0x80                   @ off, AA_ALT = 0x8000 (never set)
     .global aaAlView
@@ -2040,9 +2111,10 @@ hbDefault:  .byte 0, 7, 22
     .align  2
 hbTitles:   .word hbStr, hbStartStr, hbEndStr
 hbModes:    .word offStr, hbAlwaysStr, hbCustomStr
-    .global scWords, toWords, scDefault, toDefault
+    .global scWords, toWords, toWordsF, scDefault, toDefault
 scWords:    .word sc1, sc2, sc3, sc4, sc5, sc6, sc7, sc8, sc9, sc10, sc11, sc12
 toWords:    .word tm10, tm9, tm8, tm7, tm6, tm5, tm4, tm3, tm2, tm1, t0, tp1, tp2, tp3, tp4, tp5, tp6, tp7, tp8, tp9, tp10
+toWordsF:   .word tfm10, tfm9, tfm8, tfm7, tfm6, tfm5, tfm4, tfm3, tfm2, tfm1, tf0, tfp1, tfp2, tfp3, tfp4, tfp5, tfp6, tfp7, tfp8, tfp9, tfp10
 scDefault:  .byte 11
 toDefault:  .byte 10
     .align  2
@@ -2079,12 +2151,14 @@ napDefault: .byte 1
     .align  2
 
     .global mfView
-mfView:     .word nmMfView, mfChildren, 0x1e04
+mfView:     .word nmMfView, mfChildren, 0x1e06
 mfChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, mfPanel
     .word HND_KEYS,  0, mfKeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
+    .word HND_PANEL, 0, PNL_ARROW_U
+    .word HND_PANEL, 0, PNL_ARROW_D
 mfKeysRef:  .word mfKeys, 7
 mfKeys:
     .word mf_resume, 0x41
@@ -2135,7 +2209,8 @@ slotItems:
     .word HND_OPEN, STR_SET,  0
     .word HND_OPEN, STR_SAVE, 0
     .word HND_OPEN, STR_EDIT, 0
-slotCount:  .word 3, SLOT_CUR
+    .word HND_OPEN, STR_DELETE, 0
+slotCount:  .word 4, SLOT_CUR
 
     .global refEdView
 refEdView:  .word nmRefEdView, refEdChildren, 0x1e07
@@ -2147,24 +2222,22 @@ refEdChildren:
     .word HND_PANEL, 0, PNL_ARROW_U
     .word HND_PANEL, 0, PNL_ARROW_R
     .word HND_PANEL, 0, PNL_ARROW_D
-refEdKeysRef: .word refEdKeys, 11
+refEdKeysRef: .word refEdKeys, 9
 refEdKeys:
     .word ref_ed_enter, 0x01
     .word cal_exit,  0x04
     .word ref_ed_ok, 0x51
     .word ref_up1,   0x40
-    .word ref_up10,  0x43             @ held: +10 per repeat
-    .word ref_up10,  0x45
+    .word ref_up1,   0x45
     .word ref_dn1,   0x48
-    .word ref_dn10,  0x4b
-    .word ref_dn10,  0x4d
+    .word ref_dn1,   0x4d
     .word cal_back,  0x59
     .word cal_top,   0x5c
 refEdPanel: .word 2, nmRefEdView, refEdList, 3
 refEdList:  .word refEdTitle, refEdVal, refEdUnit
     TXTP refEdTitle, FLD_MINUTE, STY_TPL_TOP, T_FN, ref_title_r
     TXTP refEdVal, FIELD, STY_TPL_BIG_MID, T_FN, ref_val_r
-    TXTP refEdUnit, FLD_MINUTE, STY_TPL_BOTTOM, T_STR, mStr
+    TXTP refEdUnit, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, alt_u_r
 
 refsRec:    .word 6, REFS, refsDefault, EE_REFS
 refsDefault: .hword REF_NONE, REF_NONE, REF_NONE
@@ -2194,7 +2267,7 @@ hiddenStr:  .asciz "Hidden"
 mvStr:      .asciz " mV"
 kmStr:      .asciz "km"
 utStr:      .asciz "uT"
-csOffStr:   .asciz "Compass off"
+csOffStr:   .asciz "UP: wake"
 mStr:       .asciz "m"
 nmMfSel:    .asciz "appModeFrameSelectPanel"
 nmTempView: .asciz "appTemperatureLowerView"
@@ -2205,12 +2278,11 @@ nmSdTimer:  .asciz "appStormDistanceTimer"
 nmMfView:   .asciz "appMagFieldView"
 nmNapView:  .asciz "appNapAlarmView"
     .global napStr
-napStr:     .asciz "Nap Alarm"
+napStr:     .asciz "Nap alarm"
 napMinStr:  .asciz " min"
 napAtStr:   .asciz "at "
 nmAaView:   .asciz "appAltAlarmSettingView"
 nmAaSel:    .asciz "appAltAlarmSelectPanel"
-spMStr:     .asciz " m"
     .global hbStr, snzcStr, toffStr, aaStr
 hbStr:      .asciz "Hourly beep"
 snzcStr:    .asciz "Snooze rep."
@@ -2220,7 +2292,8 @@ hbAlwaysStr: .asciz "Always"
 hbCustomStr: .asciz "Custom"
 hbStartStr: .asciz "Start time"
 hbEndStr:   .asciz "End time"
-hbZeroStr:  .asciz ":00"
+amStr:      .asciz "am"
+pmStr:      .asciz "pm"
 hbHStr:     .asciz " h"
 nmHbView:   .asciz "appHourlyBeepSettingView"
 nmAaAlView: .asciz "appAltAlarmAlertView"
@@ -2259,6 +2332,27 @@ tp9:     .asciz "+9\201C"
 tm10:    .asciz "-10\201C"
 tp10:    .asciz "+10\201C"
 t0:      .asciz "0\201C"
+tfm1: .asciz "-1.8\201F"
+tfp1: .asciz "+1.8\201F"
+tfm2: .asciz "-3.6\201F"
+tfp2: .asciz "+3.6\201F"
+tfm3: .asciz "-5.4\201F"
+tfp3: .asciz "+5.4\201F"
+tfm4: .asciz "-7.2\201F"
+tfp4: .asciz "+7.2\201F"
+tfm5: .asciz "-9\201F"
+tfp5: .asciz "+9\201F"
+tfm6: .asciz "-10.8\201F"
+tfp6: .asciz "+10.8\201F"
+tfm7: .asciz "-12.6\201F"
+tfp7: .asciz "+12.6\201F"
+tfm8: .asciz "-14.4\201F"
+tfp8: .asciz "+14.4\201F"
+tfm9: .asciz "-16.2\201F"
+tfp9: .asciz "+16.2\201F"
+tfm10: .asciz "-18\201F"
+tfp10: .asciz "+18\201F"
+tf0: .asciz "0\201F"
 nmSrefView: .asciz "appSaveRefMenuView"
 nmSlotView: .asciz "appSaveRefSlotMenuView"
 nmRefEdView: .asciz "appSaveRefEditView"
@@ -2735,12 +2829,24 @@ tcx_bot_r:                       @ T_FN: live "-0.9ppm -0.08s" (On/Custom) or th
     bl      pnum
     movs    r0, #' '
     bl      putChar
-    ldrh    r0, [r4, #2]
+    ldrh    r0, [r4, #2]         @ 0.1 C
+    ldr     r4, =tcxDegStr
+    ldr     r3, =TEMP_UNIT
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    bne     7f
+    movs    r1, #18              @ F = C x 1.8 + 32, rounded
+    muls    r0, r1
     movs    r1, #10
+    bl      divmod
+    ldr     r1, =325
+    adds    r0, r0, r1
+    ldr     r4, =tcxDegFStr
+7:  movs    r1, #10
     bl      divmod
     movs    r1, #1
     bl      pnum
-    ldr     r0, =tcxDegStr
+    mov     r0, r4
     bl      ae_puts
 9:  pop     {r4, r5, pc}
 
@@ -2795,11 +2901,12 @@ tcxPpmStr:  .asciz "ppm "
 tcxNoStr:   .asciz "-- ppm"
 tcxBStr:    .asciz "-0.0"
 tcxDegStr:  .asciz "\201C"
+tcxDegFStr: .asciz "\201F"
 nmTcxView:  .asciz "appTcxoSettingView"
     .align  2
 
 @ ================= Apps > Epoch Time =================
-@ Top "Epoch Time", middle the local time, bottom Unix time (UTC = local + Zulu offset).
+@ Top "Epoch Time", middle the local time, bottom Unix time (UTC from Default TZ and DST, see zu_off).
 
     .text
     .align  2
@@ -2862,20 +2969,11 @@ ep_calc:                         @ -> r0 = Unix seconds, or 0 if the date is out
     adds    r5, r5, r0
     ldrb    r0, [r6, #6]
     adds    r5, r5, r0
-    ldr     r3, =ZOFF            @ Zulu = local + ZOFF (0..1439 min, >= 720 means behind)
-    ldrh    r0, [r3]
-    ldr     r1, =1440
-    cmp     r0, r1
-    bhs     7f
+    bl      zu_off
     movs    r2, #60
     muls    r0, r2, r0
-    adds    r5, r5, r0
-    ldr     r2, =720*60
-    cmp     r0, r2
-    blo     7f
-    ldr     r2, =1440*60
-    subs    r5, r5, r2
-7:  movs    r0, r5
+    subs    r5, r5, r0
+    movs    r0, r5
     pop     {r4, r5, r6, pc}
 8:  movs    r0, #0
     pop     {r4, r5, r6, pc}
@@ -2928,13 +3026,19 @@ ep_val_r:                        @ T_FN: "1797811200"
     bl      ep_calc
     cmp     r0, #0
     beq     8f
-    ldr     r1, =100000
+    ldr     r1, =1000000         @ PRINT_NUM takes 16 bits only: print 4 + 3 + 3 digits
     bl      divmod
     movs    r4, r1
     movs    r1, #1
     bl      pnum
     movs    r0, r4
-    movs    r1, #5
+    ldr     r1, =1000
+    bl      divmod
+    movs    r4, r1
+    movs    r1, #3
+    bl      pnum
+    movs    r0, r4
+    movs    r1, #3
     bl      pnum
     pop     {r4, pc}
 8:  ldr     r0, =epNoStr
@@ -2953,7 +3057,7 @@ ep_enter:
     .ltorg
 
     .global epView
-epView:     .word nmEpView, epChildren, 0x1e04
+epView:     .word nmEpView, epChildren, 4                 @ no automatic return
 epChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, epPanel
@@ -2975,7 +3079,7 @@ epStySec:   .byte 4, 0, 0xe8, 0, 38, 7, 12, 7, 0, 0x21, 0, 0
     TXTP epVal, FIELD, STY_TPL_BOTTOM, T_FN, ep_val_r
 epMonTab:   .hword 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
     .global epochStr
-epochStr:   .asciz "Epoch Time"
+epochStr:   .asciz "Epoch time"
 epNoStr:    .asciz "----------"
 nmEpView:   .asciz "appEpochTimeView"
     .align  2
@@ -3479,22 +3583,50 @@ td_mlen:                         @ r0 = year, r1 = month 1..12 -> r0 = days in t
     bx      lr
 
     .thumb_func
-td_hm:                           @ r0 = minute since 2000 -> "14:32"
+td_hm:                           @ r0 = minute since 2000 -> "14:32" / "2:32pm"
     push    {r4, lr}
     ldr     r1, =1440
     bl      divmod
     mov     r0, r1
     movs    r1, #60
     bl      divmod
+    bl      clk_hm
+    pop     {r4, pc}
+
+    .thumb_func
+td_dm:                           @ r0 = day, r1 = month, Date format: "22.12." / month first "12.22" (as mem_dt)
+    push    {r4, r5, lr}
     mov     r4, r1
-    movs    r1, #2
+    ldr     r3, =DATE_FMT
+    ldrb    r5, [r3]
+    cmp     r5, #1
+    bne     1f
+    mov     r4, r0
+    mov     r0, r1
+1:  movs    r1, #1
     bl      pnum
-    movs    r0, #':'
+    movs    r0, #'.'
     bl      putChar
     mov     r0, r4
-    movs    r1, #2
+    movs    r1, #1
     bl      pnum
-    pop     {r4, pc}
+    cmp     r5, #1
+    beq     2f
+    movs    r0, #'.'
+    bl      putChar
+2:  pop     {r4, r5, pc}
+
+    .thumb_func
+tde_fld:                         @ r0 = step 0..3 -> r0 = its value in TD_ED: day, month, hour, minute; month first by Date format
+    cmp     r0, #2
+    bhs     1f
+    ldr     r3, =DATE_FMT
+    ldrb    r3, [r3]
+    cmp     r3, #1
+    bne     1f
+    movs    r3, #1
+    eors    r0, r3
+1:  bx      lr
 
     .thumb_func
 td_title_r:                      @ T_FN: "Tide wave", or "Tue 22.12." for an event on another day
@@ -3548,15 +3680,8 @@ td_title_r:                      @ T_FN: "Tide wave", or "Tue 22.12." for an eve
 2:  subs    r4, r4, #1
     bne     1b
     mov     r0, r5
-    movs    r1, #1
-    bl      pnum
-    movs    r0, #'.'
-    bl      putChar
-    mov     r0, r6
-    movs    r1, #1
-    bl      pnum
-    movs    r0, #'.'
-    bl      putChar
+    mov     r1, r6
+    bl      td_dm
     pop     {r4, r5, r6, r7, pc}
 8:  ldr     r0, =tideStr
     bl      ae_puts
@@ -3718,11 +3843,13 @@ tde_down:
 tde_adj:                         @ r2 = 1 up / 0 down; day 1..31, month 1..12, hour 0..23, minute 0..59
     push    {r4, r5, lr}
     ldr     r3, =TD_STEP
-    ldrb    r1, [r3]
-    cmp     r1, #3
+    ldrb    r0, [r3]
+    cmp     r0, #3
     bls     1f
-    movs    r1, #0
-1:  ldr     r3, =tdLims
+    movs    r0, #0
+1:  bl      tde_fld
+    mov     r1, r0
+    ldr     r3, =tdLims
     lsls    r4, r1, #1
     adds    r4, r3, r4
     ldrb    r5, [r4]             @ min
@@ -3849,19 +3976,18 @@ tde_mid_r:                       @ T_FN: "22.12." (day, month) or "14:32" (hour,
     cmp     r0, #2
     bhs     1f
     ldrb    r0, [r4]
-    movs    r1, #1
-    bl      pnum
-    movs    r0, #'.'
-    bl      putChar
-    ldrb    r0, [r4, #1]
-    movs    r1, #1
-    bl      pnum
-    movs    r0, #'.'
-    bl      putChar
+    ldrb    r1, [r4, #1]
+    bl      td_dm
     pop     {r4, pc}
 1:  ldrb    r0, [r4, #2]
     movs    r1, #2
-    bl      pnum
+    ldr     r3, =TIME_FMT
+    ldrb    r2, [r3]
+    cmp     r2, #1
+    beq     2f
+    bl      h12                  @ am / pm is in the bottom line
+    movs    r1, #1
+2:  bl      pnum
     movs    r0, #':'
     bl      putChar
     ldrb    r0, [r4, #3]
@@ -3877,11 +4003,24 @@ tde_bot_r:                       @ T_FN: what is being set
     cmp     r0, #3
     bls     1f
     movs    r0, #0
-1:  lsls    r0, r0, #2
+1:  bl      tde_fld
+    lsls    r0, r0, #2
     ldr     r3, =tdeHints
+    mov     r4, r0
     ldr     r0, [r3, r0]
     bl      ae_puts
-    pop     {r4, pc}
+    cmp     r4, #8               @ hour, minute: "Hour pm"
+    blo     2f
+    ldr     r3, =TIME_FMT
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    beq     2f
+    movs    r0, #' '
+    bl      putChar
+    ldr     r3, =TD_ED
+    ldrb    r0, [r3, #2]
+    bl      ampm
+2:  pop     {r4, pc}
 
     .thumb_func
 tde_title_r:
@@ -3919,7 +4058,7 @@ boot_tide:
     .ltorg
 
     .global tdView, tdEdView
-tdView:     .word nmTdView, tdChildren, 0x1e04
+tdView:     .word nmTdView, tdChildren, 7                 @ no automatic return
 tdChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, tdPanel
@@ -3945,6 +4084,7 @@ tdList:     .word tdTitleP, tdGraph, tdBot
 tdGraph:    .word 0, nmTdGraph, FIELD, tdGData
 tdGData:    .word 8, tdRing, TD_NP << 8, TD_POS   @ the renderer stores the field value at +12: RAM only
     TXTP tdBot, FIELD, STY_TPL_BOTTOM, T_FN, td_bot_r
+    .global tdRing
 tdRing:     .word TD_NP, TD_PTS
 
 tdEdView:   .word nmTdEdView, tdeChildren, 0x1e07

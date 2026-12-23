@@ -72,11 +72,29 @@ FUNC = {
     "BLINK_IS":       0x2662A,  # (fieldId) -> 1 if the field is in the blink set
     "TIME_DISPATCH":  0x22BFC,  # (flags 0x10 minute, 0x40 day) run the time-change callback lists
     "LROW_HIDE":      0x2D6F2,  # (bottom-row index) -> 1 hidden (dual time off, steps off)
+    "BRG_UPDATE":     0x2EF82,  # (u16* heading) direction to the locked bearing
+    "CS_WAKE1":       0x2847C,  # the steps UP takes on "Start compass", then CS_START
+    "CS_WAKE2":       0x2822C,
+    "IDIV":           0x15F1A,  # signed r0/r1 -> r0 quotient, r1 remainder
+    "HEAD_CALC":      0x33894,  # (x, y, &field length) flat heading 0.1 deg: atan2(off x - x, y - off y)
+    "MAG_SOFT":       0x337DE,  # (&x, &y, x, y) stock soft iron correction (plain copy when it is off)
+    "ATAN2_10":       0x2D048,  # (a, b) s16 -> atan2(a, b) in 0.1 deg, -1800..1800
+    "HEAD_NAME":      0x2F012,  # (u16* degrees) -> "N", "NE" .. string
+    "MAG_START":      0x2EDE2,  # start a magnetometer measurement (callback 0x2ECF5 computes the heading)
     "REPLACE_VIEW":   0x2646E,  # (view) replace the top view (About chain)
+    "SUN_CALC":       0x24356,  # (force) sunrise / sunset of today -> SR_HM; force 0 = only on a new date or at midnight
     "TMR_START":      0x1E9FE,  # (node {name, u16 due, cb, next}, period) soft timer; cb returns the next period, 0 stops
+    "SEL_EVT":        0x2C2C8,  # (select {list, n, idx, shown}, event) send an event to the current row view: 4 leave, 1 enter
+    "ALTI_SEL_INIT":  0x3F0D8,  # fill ALTI_CYC (row cycler of the ALTI mode); called on every enter
+    "BARO_SEL_INIT":  0x3E9B8,  # the same for the BARO mode
+    "DIVE_SEL_INIT":  0x3F6E0,  # the same for the DIVE mode
+    "EE_WRITE":       0x1ACAA,  # (addr, buf, len 1..255) -> I2C EEPROM
+    "EE_READ":        0x1AC94,  # (addr, buf, len 1..255) -> 1 = read from the I2C EEPROM
     "TMR_STOP":       0x1EA0C,  # (node) remove a soft timer
     "ALT_GET":        0x28A28,  # -> s16 current altitude (m)
+    "VIEW_TMO":       0x26382,  # (seconds, 0 = none) restart the inactivity timer of the view on top
     "ALTI_ON":        0x2A3C0,  # want fast altitude sampling (ALTI / BARO mode enter): 1 s pressure + temperature
+    "PRES_REQ":       0x28D84,  # r0 = callback, r1 = max. age s: pressure value, measured unless the last one is younger
     "ALTI_OFF":       0x2A3E0,  # stop the fast altitude sampling (ALTI / BARO mode exit)
     "ALT_SET":        0x28A3A,  # (m) set the reference altitude (sea-level pressure from the current pressure)
     "SLP_GET":        0x28A52,  # -> u16 sea-level pressure
@@ -91,19 +109,39 @@ FUNC = {
     "CS_STOP":        0x28292,  # stop the compass sensor
     "TEMP_MEAS":      0x2F8D6,
     "LROW_NEXT":      0x2D878,  # (bottom-row index) -> next shown index (timer / stopwatch / LROW_HIDE rules)
+    "STORM_OPEN":     0x30760,  # OPEN_VIEW(appStormAlarmView), stock screen closes itself after 25 s
+    "LROW_OBJ_INIT":  0x3294C,  # (LROW_OBJ) watch face shown: row of a running countdown / stopwatch, icon at UP
+    "LROW_POST":      0x2D990,  # watch-face DOWN handler after the row switch: icon at UP, upper select, ring activity
     "LROW_PRE":       0x2D940,  # watch-face DOWN pre-handler: ring activity, upper select for the next view  # start a temperature sample, callback notifies fields 0x34..0x36
     "CD_STOP":        0x305DE,  # countdown: clear the running bit + CD_RUN
     "CD_RELOAD":      0x30558,  # countdown: state 4, time left = set time, display redraw
     "CD_TICK":        0x305FA,  # countdown 1 s tick (its address | 1 is the timer id)
+    "IOSC_OFF":       0x2135C,  # disable IOSC (2 MHz) oscillator
+    "UDIV":           0x15F1A,  # unsigned integer divide r0/r1 -> r0
+    "LOCK_TOGGLE":    0x4A060,  # toggle KEYLOCK + NOTIFY(4)
+    "DT_APPLY":       0x32F0E,  # commits an edit of the main clock (not used)
+    "AMPM_SEL":       0x277AC,  # (u8 *hour) -> 2 = 24 h format, else 0 AM / 1 PM
+    "DT_SAVE":        0x25EC4,  # persist Dual-Time to EEPROM
+    "IOSC_CAL":       0x2494C,  # -> IOSC frequency in Hz, measured against OSC1 (busy wait ~10 ms)
+    "ACC_CLIENT":     0x24234,  # (on, client flag*) tail: strb r0,[r1]; power the motion sensor up / down for its clients (pops r1, pc)
+    "ACC_UPDATE":     0x23190,  # power the motion sensor up / down from the client flags
+    "IMU_READ":       0x147FC,  # bmi2_get_sensor_data(bmi2_sens_data* 40B, bmi2_dev*)
+    "IMU_SENS_EN":    0x1454E,  # bmi2_sensor_enable(u8* sens_list, u8 n_sens, bmi2_dev*)
+    "FAST_OFF":       0x24914,  # switch SYSCLK to OSC1 + directly clear CLGOSC.IOSCEN
+    "BZ_SET":         0x2A81C,  # T16B0_SET(period, duty) called on every buzzer note
 }
 
 # ---- UI framework handlers / objects in flash (used as data, Thumb bit as stored) ----
 DATA = {
+    "ALTI_ROWS":       0x4EB0C,  # bottom row select of the ALTI mode {list, n, idx, shown}
+    "BARO_ROWS":       0x4F0AC,  # BARO mode
+    "DIVE_ROWS":       0x5070C,  # DIVE mode
     "HND_PANEL":       0x2CAB1,  # view child kind: draw panel
     "HND_KEYS":        0x2CA7F,  # view child kind: key table
     "HND_OPEN":        0x24535,  # menu item handler: open view
     "VIEW_SW":         0x53288,  # appStopWatchView
     "VIEW_TIMER":      0x53A5C,  # appTimerView (countdown)
+    "MODE_SEL":        0x5001C,  # mode select {list, n, &mode, ..}
     "SEC_CIRCLE_DATA": 0x5041C,  # appTimeSecondCirclePanel data {8, ring, 0x77/2, &pos}
     "VIEW_DT_SET":     0x526C4,  # appDualTimeSettingView (step-edit child: hour, minute, second)
     "VIEW_TIMER_SET":  0x539E4,  # appTimerSettingView (countdown setting)
@@ -126,6 +164,9 @@ DATA = {
     "DATA_LIGHT_COLOR": 0x542FC, # appLightColorSettingView child[0] descriptor
     "PNL_SEC_EMPTY":   0x51EF0,  # appClockSecEmptyPanel (blank bottom band of the seconds view)
     "VIEW_OTA":        0x51C2C,  # appBtOtaConnectView (General > Update, OTA flashing; enables BLE on enter)
+    "VIEW_SYNC":       0x51D88,  # appBtSyncSyncView (General > Sync; enables BLE on enter)
+    "AX_EXCL":         [0x51C50, 0x51C5C, 0x51C68, 0x51C74, 0x51D88, 0x51D94, 0x51DA0, 0x51DC4, 0x51DD0, 0x51DDC, 0x51DE8, 0x51E24, 0x51E30, 0x51E3C, 0x51E48, 0x53C0C],  # 30 s views acting on the timeout themselves (Snooze?, Bluetooth): not under General > Auto exit
+    "VIEW_ROOT":       0x52A24,  # appRootView (root key handlers, 4 children)
     "PNL_CLOCK_SEL":   0x4B124,  # appClockSelectPanel (current time, middle; used by the Snooze? view)
     "PNL_SNZ_FRAME":   0x53AD4,  # frame panel of appClockSnoozeView
     "PNL_ALTI_FRAME":  0x53AA4,  # appAltiModeFramePanel (ALTI underline)
@@ -160,6 +201,10 @@ DATA = {
 
 # ---- RAM ----
 RAM = {
+    "ALTI_CYC":    0x20002F38,  # row cycler {select, +4 timer row, +5 stopwatch row, +6 first, +7 count, ..., +12 hidden(row) callback}
+    "BARO_CYC":    0x20002F60,
+    "DIVE_CYC":    0x20003028,
+    "DEPTH":       0x20003870,  # u16 current depth, 0.1 m
     "MODE_INDEX":  0x200039BA,  # 0 TIME,1 ALTI,2 BARO,3 COMP,4 DIVE,5 Tools
     "PREV_MODE":   0x200039B8,
     "TIME":        0x2000016C,  # u16 year, month, day, hour(24h), min, sec
@@ -174,6 +219,7 @@ RAM = {
     "RING_MIN_CNT": 0x200039D4, # bezel seconds ring minute countdown (stock 2 min)
     "RING_HIDDEN": 0x200039D6,  # 0 = bezel seconds ring visible, 1 = hidden
     "UP_ICON":     0x2000394E,  # watch-face icon at UP (appClockUpperRightIconSelectPanel): 0 none, 1/2 countdown play/pause, 3/4 stopwatch play/pause
+    "UP_ICON_SEL": 0x20003948,  # source of UP_ICON, set by the key handlers before the panels redraw (select panel +20)
     "CROWN_PROG":  0x200039DC,  # crown spinner progress (+11 per tick; stock long press fires at 110)
     "RTW_EN":      0x200038ED,  # raise to wake 0 Off, 1 Custom (Corium: 2 On); persisted raw (4-byte block, no validator)
     "RTW_OLD":     0x200038FA,  # RTW_EN copy taken when the Raise to wake view opens
@@ -182,9 +228,25 @@ RAM = {
     "CS_STATE":    0x20003955,  # u8 compass state: 1/2 awake (sleeps at the limit), 3 asleep (stock CS_START keeps 1/2/3)
     "CS_UI":       0x200003E8,  # u8 COMP mode screen state (the stock sleep at the limit sets 4)
     "IMU_DEV":     0x20002AF0,  # bmi2 device struct
+    "IOSC_HZ":     0x20000350,  # u32 last IOSC frequency used for the tone periods
+    "ACC_CL_RAW":  0x200038B9,  # u8 motion sensor client: raw polling (unused by the stock app)
     "IMU_READY":   0x20003A39,  # u8 IMU init done
     "IMU_CFG":     0x20000394,  # IMU settings block (+10 = advanced power save off flag)
     "CS_CAL":      0x20003959,  # u8 compass calibration running (2 Hz tick then never stops the sensor, only notifies 0x5C at the limit)
+    "CS_CALOK":    0x20003958,  # u8 compass was calibrated at least once
+    "CS_CALST":    0x20000405,  # u8 compass calibration: 0 calibrated, 2 running
+    "KEYSCAN_LEFT": 0x20000410, # u8 scanner ticks (0.1 s) until the long press / next repeat
+    "KEYSCAN_CNT":  0x20003A8D, # u8 ticks the keys are held
+    "KEYSCAN_LONG": 0x20003A90, # u8 keys whose long press was sent
+    "CS_OFFS":     0x2000335D,  # s16 x, s16 y magnetometer offsets (unaligned), u16 field length
+    "HEADING":     0x200003BE,  # u16 heading, degrees, 0xFFFF none
+    "CS_FLG":      0x20003964,  # u8[4] COMP: lock row on, bearing screen on return, next row, asleep on return
+    "CS_BRGV":     0x2000397E,  # u8 bearing screen open; +2 left by NEXT, +3 left by DOWN
+    "BRG_LOCK":    0x2000383A,  # u16 locked bearing, degrees
+    "BRG_ON":      0x2000395F,  # u8 bearing locked
+    "BRG_ST":      0x2000395D,  # u8 0 just locked, 1 none, 2 tracking
+    "BRG_DIR":     0x2000395E,  # u8 0 left, 1 on course, 2 right
+    "SUN_LAT":     0x20003516,  # s16 latitude of the sunrise location, 0.01 deg (+2 longitude, +4 zone)
     "CS_RUN":      0x20003956,  # u8 compass running
     "CS_CTR":      0x20003658,  # u32 compass inactivity counter, +1 per 2 Hz tick (stock sleep at 360 = 3 min)
     "AL_ON":       0x20003A56,  # u8 alarm clock on (fields 0x0C/0x0D, bell icon); Corium: any of the 3 alarms on
@@ -199,6 +261,10 @@ RAM = {
     "LLIT":        0x20003A64,  # u8 bit 0 = backlight lit
     "LEN":         0x20000406,  # u8 backlight enabled
     "LDUTY":       0x20000407,  # u8 PWM duty 0..20 (20 = pin full on), from LIGHT_LEVEL
+    "PRES_AGE":    0x20000404,  # u8 seconds since the last pressure measurement (< 60, else 255)
+    "PRES_BUSY":   0x20003A4C,  # u8 != 0 = measuring
+    "ALT_CALC":    0x20003554,  # u16[3] smoothed pressure, altitude (standard atmosphere), sea-level pressure
+    "ALTI_FAST":   0x200038D9,  # u8 1 = somebody wants the fast sampling (ALTI_ON)
     "AB_STATE":    0x200038C5,  # u8 barometer profile (field 0x45): 0 altitude changing (Altimeter), 1 stable (Barometer, trend), 2 in water (Depth)
     "LROW_IDX":    0x2000394F,  # u8 watch-face bottom-row index
     "LCOLOR":      0x20003A61,  # u8 backlight colour actually used by LIGHT_UPD: 1 Red (P0 bit 9), 0 Green
@@ -213,6 +279,9 @@ RAM = {
     "ALT_UNIT":    0x200038D3,  # u8 altitude unit (0 m, 1 ft; var of appAltitudePanel)
     "SND_PAT":     0x200037B8,  # sound player: current pattern pointer
     "SL_EDV":      0x20003810,  # u16 pressure edited in the pressure editor (hPa)
+    "TIME_FMT":    0x20003A55,  # u8 1 = 24 h, else 12 h
+    "DATE_FMT":    0x20003940,  # u8 0 = D.M, 1 = M.D (var of appClockUpperDatePanel)
+    "TEMP_UNIT":   0x20003A14,  # u8 temperature unit (0 C, 1 F; FIELD_TAB[0x35].arg)
     "PUNIT":       0x200039CA,  # pressure unit (0 hPa, 1 inHg)
     "ABSP":        0x200003BC,  # u16 absolute (station) pressure in 0.1 hPa (field 0x37), sampled in the background
     "BATT_LOW":    0x20003911,  # u8 low battery (SVD below 2700 mV, back at 2800), arg of fields 0x81 / 0x82
@@ -225,6 +294,9 @@ RAM = {
     "CD_EDIT":     0x20003A1A,  # u8 countdown screen: custom time being edited
     "CD_PAUSE":    0x20003A23,  # u8 countdown paused with time left (stock BACK resets it then)
     "CD_LEAVE":    0x20003A1F,  # u8 set by the stock countdown BACK before it leaves the view
+    "SR_HM":       0x2000387C,  # u8 sunrise hour, u8 sunrise minute (fields 0x1D/0x1E)
+    "DT_AMPM":     0x2000399C,  # u8 AM / PM panel of Dual time (AMPM_SEL)
+    "DT_HM":       0x200003B4,  # u8 dual-time hour, u8 minute (fields 0x19/0x1A)
 }
 
 # ---- ids ----
@@ -294,6 +366,19 @@ IDS = {
     "STR_SEALEVEL":    0x23,     # "Sea level"
     "STR_COUNTDOWN":   0x35,     # "Countdown"
     "EE_ATONE":        0x24C,    # Tones > Alarm tone + checksum = 0x24C..0x24D
+    "EE_VOL":          0x24E,    # Tones > Volume (0..9 = 1..10) + checksum = 0x24E..0x24F
+    "EE_TALLY":        0x250,    # Apps > Tally counter (s32) + checksum = 0x250..0x254
+    "EE_SRA":          0x256,    # Tools > Alarm > Sunrise al (on, offset idx) + checksum = 0x256..0x258
+    "EE_TZ":           0x25A,    # Time-date > Dual time (default TZ, city idx) + checksum = 0x25A..0x25C
+    "EE_RECIV":        0x25E,    # Memory > Rec interval (0..4 = 1/5/10/30/60 s) + checksum = 0x25E..0x25F
+    "EE_AZ":           0x268,    # Compass > Memory: u16[3] azimuths + checksum
+    "EE_TILT":         0x270,    # Compass > Tilt 3D (0 Off, 1 On) + checksum
+    "EE_TILTZ":        0x272,    # Tilt 3D: u16 known, s16 z offset 0.1 uT + checksum
+    "EE_PIN":          0x280,    # PIN Memory: 10 x {length, 4 BCD} + checksum (0x280..0x2B2)
+    "EE_STORMS":       0x2B4,    # Storm sens. index + checksum
+    "EE_HOLD":         0x2B6,    # Hold time index + checksum
+    "EE_DTOFF":        0x262,    # Dual time Custom: u16 minutes ahead of the main clock + checksum = 0x262..0x264
+    "EE_AEXIT":        0x260,    # General > Auto exit (0 Off, 10, 30, 60 s) + checksum = 0x260..0x261
     "EE_PMODE":        0x24A,    # Reference > Altitude QNH / Real + checksum = 0x24A..0x24B
     "EE_BATTC":        0x246,    # General > Batt counter: day, month, year - 2000 + checksum = 0x246..0x249
     "EE_DSTZ":         0x244,    # Time-date > DST region (0 Off, 1 EU, 2 USA, 3 Australia) + checksum = 0x244..0x245
@@ -302,14 +387,26 @@ IDS = {
 
 # ---- patch sites ----
 SITE = {
+    "PRES_REQ_IN":    0x2F600, # pressure request: 'movs r6,r0; movs r4,r1' -> pres_req_hook
+    "PROF_IN":        0x2A2FC, # Altimeter / Barometer switching, after every measurement: 'ldr r4,=AB_STATE; ldrb r0,[r4]' -> prof_gate
+    "HOLD_INIT1":     0x32152, # key scanner start: 'movs r0,#15; ldr r1,=KEYSCAN_LEFT' (long press after 15 x 0.1 s) -> hold_init1
+    "HOLD_INIT2":     0x3229E, # keys changed: 'movs r1,#15; ldr r2,=KEYSCAN_LEFT' -> hold_init2
+    "HOLD_LEFT":      0x322AE, # key held: 'ldr r5,=KEYSCAN_LEFT; ldrb r0,[r5]' -> hold_left
+    "HOLD_GATE":      0x321E6, # scanner tick: 'ldrb r0,[r0]; cmp r0,#15' -> hold_gate
+    "BL_STORM_OPEN":  0x2A190, # storm check: 'bl STORM_OPEN' -> stm_open (stays until confirmed)
+    "STORM_CMP":      0x2A178, # storm check: 'subs r0,r0,r1; cmp r0,#40' (drop in 3 h, 0.1 hPa) -> storm_cmp
+    "BL_HEAD_CALC":   0x33532, # heading: bl HEAD_CALC -> tilt_hook
+    "BL_MAG_START":   0x28194, # 2 Hz compass tick: bl MAG_START -> tilt_pre
+    "BL_ROWS_INIT":   [0x3F194, 0x3EA0A, 0x3F732], # ALTI / BARO / DIVE enter: 'bl *_SEL_INIT' -> *_rows_init
     "SNZ_REP_ARM":    0x27A6C, # ring start: 'movs r0,#12; ldr r1,=SNZ_REP' -> bl snzc_arm
     "TEMP_STORE":     0x2F776, # temperature sample: 'ldrh r0,[r0]; ldr r1,=TEMP_VAL' -> bl temp_off
     "LOCK_KEYS_REF":  0x5456C, # {key table*, count 4} whose first entry is (lock toggle, 0x64) -> lockKeys
     "AB_MOVE_ABS":    0x28AE4, # profile check: bl ABS(alt - alt 80..160 s ago); cmp r0,#5 (moving -> altimeter) -> bl ab_sens_abs
     "RTW_PARAM":      0x3A6A6, # IMU init: add r0,sp,#16; b.n copy (wrist wear params built) -> bl rtw_param_hook
     "RING_DRAW":      0x43864, # type 8 ring renderer: ldr r0,[r0,#4]; bl RING_ARC -> movs r4,r0; bl ring_draw_hook
-    "CROWN_STEP":     0x2CB80, # crown spinner tick: adds r1,#11 -> #12 so the ring is full (120) when the long press fires
-    "IRQ_PWM_PRIO":   0x2B1EA, # NVIC init: movs r1,#3 before movs r0,#13 (T16 backlight PWM IRQ priority) -> #1
+    "CROWN_STEP":     0x2CB80, # crown spinner tick: 'ldrb r1,[r0]; adds r1,#11' (from -2) -> crown_step, the ring is full (120) when the long press fires
+    "IRQ_PWM_PRIO":   0x2B2A6, # NVIC run-time priorities (0x2B274; 0x2B1B8 is the power-off set): movs r1,#2 before movs r0,#13 (backlight PWM) -> #0
+    "BL_IOSC_CAL":    0x2A86A, # every note: 'bl IOSC_CAL' (~10 ms busy wait) -> tone_cal_hook
     "TOOL_STR":     0x54F94,  # "Tool\0" menu label (+4 is the terminator)
     "REC0":         0x4BC1C,  # appModeView record 0 handler word (= MODE_NEXT|1)
     "REC1":         0x4BC28,  # appModeView record 1 handler word (= MODE_FWD|1)
@@ -332,6 +429,7 @@ SITE = {
     "BL_LIGHT_BTN": 0x2A666,  # LIGHT_TRIGGER (key 0x60): 'bl LIGHT_ON_TMR' (hooked for toggle)
     "BL_CROWN_CHK1": 0x2CB56, # crown spinner tick: 'bl CROWN_CHK' (hooked for DOWN hold)
     "BL_CROWN_CHK2": 0x2CB96, # crown spinner start: 'bl CROWN_CHK' (hooked for DOWN hold)
+    "BL_VIEW_TMO":    [0x2637C, 0x29E20, 0x3565C, 0x35BE6],  # all callers of VIEW_TMO
     "ROOT_LIGHT_KEY": 0x459AC, # appRootView child 0 keycode word (0x60 -> 0x61 short release)
     "TOOL_LIGHT_KEY": 0x42648, # appToolMenuView child 0 keycode word (0x60 -> 0xFF disable dup)
     "BL_RING_TICK":   0x2C3FE, # 1 s ring tick callback: 'bl NOTIFY' (hooked)
@@ -378,15 +476,24 @@ SITE = {
     "GENA_VIEW":      0x52E5C, # appGeneralSettingsMenuWithAppView (items at -12, count ref at -8)
     "TEST_VIEW":      0x533F0, # appTestMenuView (factory test menu; items at -12)
     "AB_VIEW":        0x52DCC, # appAltiBaroSettingsMenuView (items at -12, count ref at -8)
+    "ABOUT_VIEWS":    [0x53E28, 0x53E34, 0x53E58, 0x53EA0, 0x53F00, 0x53F24, 0x53F48, 0x53F6C, 0x53FA8],
+                              # appAbout Sw, Serial, Model, Hw, Bt, Cmiit, Fcc, Ic, Anatel View (timeout byte at +9)
+    "REF_VIEW":       0x52DA8, # appReferenceSettingsMenuView (items at -12, count ref at -8)
     "TOOLS_VIEW":     0x53A8C, # appToolMenuView (items at -12: Tool, Countdown, Stopwatch, Alarm, Settings)
     "DECL_SIGN":      0x335BA, # heading: 'movs r0,#15; ldrsb r0,[r6,r0]' (declination sign, r6 = settings 0x2000335C) -> bl decl_sign
     "MODE_FRAMES":    [0x41278, 0x4105C, 0x41B1C, 0x40EA8], # alti / baro / compass / dive mode view frame child words -> Indicator selects
     "LOCK_VIEW_CMP":  0x35578, # key-lock filter: 'ldr r1,=appClockSnoozeView; cmp r0,r1' (top view) -> bl lock_view_cmp
     "BATT_LOW_LIT":   0x2C2B4, # status-icon redraw (PANEL_SET list): literal appBatteryLowPanel
+    "UP_ICON_PNL":    0x4B0C4, # appClockUpperRightIconSelectPanel
+    "BACK_ARR_PNL":   0x4B064, # appClockBackArrowSelectPanel (arrow at BACK of the countdown / stopwatch rows)
+    "BL_LROW_INIT":   0x2D76E, # watch face shown: 'bl LROW_OBJ_INIT' (hooked for the log row)
+    "LROW_ICON_CLR":  0x32BA8, # bottom row without a timer: 'strb r0,[r4,#28]; movs r1,#2' (icon at UP := none)
+    "UP_ICON_LIST":   0x4603C, # list of appClockUpperRightIconSelectPanel, entry 0 {empty panel, 0} -> upClrP
     "BL_LROW_NEXT":   [0x2D91A, 0x2D94A], # watch-face DOWN handlers: 'bl LROW_NEXT' -> lrow_next (own order)
     "ALTI_TREND":     0x4476C, # appAltimeterView child 3 panel word (= PNL_BARO_TREND) -> trend select on TR_V (ALTI mode)
     "CLOCK_TREND":    0x3FD94, # appClockView child 4 panel word (= PNL_BARO_TREND) -> trend select on TR_V
     "BATT_LOW_REFS":  [0x3FDD0, 0x41254, 0x40FFC, 0x41B04, 0x40E3C], # clock / alti / baro / compass / dive: appBatteryLowPanel child words
+    "BL_RESET_YES":   0x40F2C, # General > Reset settings, "Yes": 'bl REPLACE_VIEW' (the watch restarts about 5 s later)
     "BL_SNZ_OPEN":    0x3210A, # alert: 'bl OPEN_VIEW' (Snooze? view) -> snz_open (Off -> Turn off? view)
     "BL_CD_TSTOP":    0x30614, # countdown at zero: 'bl TIMER_STOP' -> cd_tstop_hook
     "BL_CD_STOP":     0x30618, # countdown at zero: 'bl CD_STOP' -> cd_stop_hook
@@ -398,4 +505,11 @@ SITE = {
     "BARO_LOWER_LIST": 0x4D32C, # Baro mode bottom row list entry 0: LV_BGRAPH -> bpLowView
     "SL_ED_KEYS_CHILD": 0x4C0D4, # appSealevelSettingView key child data: SL_ED_KEYS -> pmEdKeysRef
     "CD_KEYS_REF":    0x5511C, # appTimerSettingView keys child data {table, 9}
+    "BL_IOSC_OFF":    0x21116, # CLK_OFF(0): 'bl IOSC_OFF' -> iosc_off_hook (keep IOSC alive while backlight PWM runs)
+    "TOOL_FRAME_CHK": 0x320D2, # appToolModeFramePanel (kind 6): 'bne 0x320e6' (modeIndex != 5 clears MENU underline) -> nop
+    "BL_BZ_DUTY":     0x2A704, # buzzer T16B duty: 'bl UDIV' ((period-1)/2) -> bz_duty_hook (Volume 1..10)
+    "BL_BZ_SET":      [0x2A894, 0x2A8C2], # buzzer note play: 'bl BZ_SET' (period, period/2) -> bz_set_hook (Volume 1..10)
+    "SYNC_ITEMS":     [0x42B04, 0x42FB0], # menu items pointing to VIEW_SYNC -> btSyncView (OPSEC confirm)
+    "DT_SET_LIT":     0x3FC44, # Dual-time On -> OPEN_VIEW(VIEW_DT_SET) literal -> dtLocView
+    "BL_FAST_OFF":    [0x25306, 0x29768, 0x2A504, 0x446EE], # all 'bl FAST_OFF' -> fast_off_hook (keep IOSC while PWM runs)
 }
