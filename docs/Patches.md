@@ -1495,7 +1495,7 @@ python scripts/validate_package.py `
 Výstup validátoru musí být `ok`. `+0x34` musí zůstat tovární a délka musí být jiná než u originálu: vyplní ji cave, výplň je `0xA5`, nikdy `0xFF`/`0x00`. CRC reziduum celého souboru musí být `558161692`.
 
 ### Krok 6: Test na hodinkách
-Flashovat výhradně flasherem 0.4.4. `BL1`, `BL2` a Bluetooth musí zůstat bajtově shodné s oficiálním balíčkem. Na hodinkách projděte aspoň:
+Flashovat aplikací Suunto Core 2 Flasher II z [core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher), postup je v [INSTALL.md](INSTALL.md). `BL1`, `BL2` a Bluetooth musí zůstat bajtově shodné s oficiálním balíčkem. Na hodinkách projděte aspoň:
 - otevření každé nové obrazovky (pády typu HardFault se zobrazí jako `PC… / LR…`);
 - `Raise sens.`, který v emulátoru otestovat nejde;
 - čitelnost spodních řádků.

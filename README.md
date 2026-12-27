@@ -16,6 +16,8 @@ This repository has everything needed to build **Corium 2.0.3** yourself from **
 | **[core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher)** | **the OTA tool**: Suunto Core 2 Flasher II, an app that sends the finished firmware to the watch over Bluetooth |
 | **[core2-emulator](https://github.com/kruzelaadam/core2-emulator)** | **the emulator**: a Renode model of the watch with a browser console. The screenshots below come from it, and you can try a build there before it touches a real watch |
 
+**How to get Corium into the watch:** build it here → try it in the emulator (optional) → send it with the flasher (required). Step by step in **[docs/INSTALL.md](docs/INSTALL.md)**.
+
 ## Contents
 
 - [Highlights](#highlights)
@@ -29,6 +31,7 @@ This repository has everything needed to build **Corium 2.0.3** yourself from **
 
 More documents:
 
+- **[docs/INSTALL.md](docs/INSTALL.md)**: how to get Corium into the watch, back to the official firmware, and help when it fails.
 - **[docs/BUILDING.md](docs/BUILDING.md)**: how the firmware image and the patches work, how to add a setting or an app, how to test and how to port to a newer official firmware.
 - **[docs/FIRMWARE.md](docs/FIRMWARE.md)**: what is known about the hardware of the watch and about the original firmware: chips, memory maps, screen system, alarms, sensors, update package, power.
 - **[docs/Patches.md](docs/Patches.md)**: technical notes on every single patch, RAM and EEPROM maps (in Czech).
@@ -385,7 +388,7 @@ Memory, Steps to go, Calibration, `Heading` (Declination, North, Tilt 3D), Mag. 
 | Official package | `Explorer-fw_1.14.2-A-5174928.zip`, md5 `fdaa98792f3c3daf081a172cf216a2c5` |
 | Python | 3.10 or newer, standard library only. The optional `check_handlers.py` needs `capstone` |
 | Arm GNU Toolchain | `arm-none-eabi-gcc`, `as`, `ld`, `objcopy`, `objdump`, `nm`, tested with 14.2.Rel1. On `PATH`, or set `ARM_TOOLCHAIN` to its `bin` folder |
-| OTA tool | [core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher) 0.4.4 |
+| OTA tool | Suunto Core 2 Flasher II from [core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher), an Android app |
 
 You have to get the official package yourself. The OTA tool can download it from Suunto's catalog on your phone.
 
@@ -449,10 +452,13 @@ Load your own `Bootloader1`, `Bootloader2` and the new Application into [core2-e
 
 ## 5. Flash it
 
-1. On the watch hold **DOWN + BACK** on the watch face and confirm `Bluetooth?`. On the official firmware use `Settings > General > Update`.
-2. Make sure the Suunto app cannot connect to the watch.
-3. Send the `.bin` or the ZIP with [core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher) 0.4.4 and follow its README.
-4. To go back, flash the official 1.14.2 package with the same tool, offered under a higher version.
+You need the Android app *Suunto Core 2 Flasher II* from [core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher). The whole way step by step, including the way back and what to do when something fails, is in **[docs/INSTALL.md](docs/INSTALL.md)**. In short:
+
+1. On the phone turn off the *Nearby devices* permission of the Suunto app, but keep the app installed.
+2. In the flasher pick the watch, the official version 1.14.2 and your `.bin` as *Modified Application*, then tap *Build and Verify*.
+3. On the watch hold **DOWN + BACK** on the watch face and confirm `Bluetooth?`. On the official firmware use `Settings > General > Update`.
+4. Tap *Flash* and wait for the result. `About` on the watch must show the Corium version.
+5. To go back, use *Flash original firmware* in the same app.
 
 After the first start choose your city in `Settings > General > Location` and set `Time` to `By city`. Check your alarms if you come from Corium 1.6.1 to 1.7.3.
 
