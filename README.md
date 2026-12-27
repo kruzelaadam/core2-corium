@@ -28,11 +28,16 @@ This repository has everything needed to build **Corium 2.0.3** yourself from **
 - [Known limits](#known-limits)
 - [Repository layout](#repository-layout)
 - [Data sources](#data-sources)
+- [License](#license)
 - [Copyright and disclaimer](#copyright-and-disclaimer)
 
 More documents:
 
 - **[docs/INSTALL.md](docs/INSTALL.md)**: how to get Corium into the watch, back to the official firmware, and help when it fails.
+- **[docs/CONTROLS.md](docs/CONTROLS.md)**: what every button does, on one page.
+- **[docs/FAQ.md](docs/FAQ.md)**: questions and answers, what survives an update and a battery change.
+- **[docs/TESTED.md](docs/TESTED.md)**: what works on a real watch and what was only simulated.
+- **[docs/GLOSSARY.md](docs/GLOSSARY.md)**: terms such as QNH, declination, Zulu and bootloader.
 - **[docs/BUILDING.md](docs/BUILDING.md)**: how the firmware image and the patches work, how to add a setting or an app, how to test and how to port to a newer official firmware.
 - **[docs/FIRMWARE.md](docs/FIRMWARE.md)**: what is known about the hardware of the watch and about the original firmware: chips, memory maps, screen system, alarms, sensors, update package, power.
 - **[docs/Patches.md](docs/Patches.md)**: technical notes on every single patch, RAM and EEPROM maps.
@@ -64,6 +69,7 @@ Everything not listed here works as on the official firmware. The screenshots we
 
 | Button | What it does |
 |---|---|
+| **NEXT** / **Hold NEXT** | goes through ALTI, BARO, COMP and DIVE / opens **Settings**, as on the original |
 | **UP** | opens **Tools**. When the row of a stopwatch, countdown or log is shown (with an icon next to UP), it pauses and resumes it |
 | **Hold UP** | opens **Apps** |
 | **DOWN** / **BACK** | next / previous bottom row |
@@ -463,7 +469,7 @@ You need the Android app *Suunto Core 2 Flasher II* from [core2-ota-flasher](htt
 
 After the first start choose your city in `Settings > General > Location` and set `Time` to `By city`. Check your alarms if you come from Corium 1.6.1 to 1.7.3.
 
-If a watch ever keeps crashing, hold **all five buttons for about 15 seconds** until the update screen appears and flash again. This is original firmware and works in every version. An old crash screen can stay visible after flashing until the watch restarts.
+If a watch ever keeps crashing, hold **all five buttons for about 15 seconds** until the update screen appears and flash again. This is original firmware and works in every version. An old crash screen can stay visible after flashing, holding all five buttons for about 30 seconds clears it.
 
 # Change it: write your own patch
 
@@ -476,7 +482,7 @@ The code is Cortex-M0+ Thumb assembler, with a part in C, and almost without har
 - A sync that moves the clock back by a few seconds can shorten a running Nap alarm by up to a minute.
 - With Stealth on and the pressure trend hidden, the dot can stay lit without blinking on the ALTI screen. It clears on the watch face.
 - Rarely, `Settings > Display` may not open. Go back and try again. The cause is not known.
-- Not confirmed on a real watch: the axes used by Tilt 3D, Pool count in the water, the loudness of the siren and the real battery life.
+- Not tried on a real watch yet: Pool count and DIVE in water, Alt. alarm, Sun & moon, Position fix, alarms over a time change and the real battery life. The whole list is in [TESTED.md](docs/TESTED.md).
 - The flash is full, 22 bytes are left. A new function needs something else to shrink.
 
 # Repository layout
@@ -517,7 +523,11 @@ The code is Cortex-M0+ Thumb assembler, with a part in C, and almost without har
 
 # Testing
 
-Features were tested in the [emulator](https://github.com/kruzelaadam/core2-emulator). The emulator does not model everything: the compass and tilt screens were tested with simulated sensor samples. The screenshots show sample data.
+Features were tested in the [emulator](https://github.com/kruzelaadam/core2-emulator). The emulator does not model everything: the compass and tilt screens were tested with simulated sensor samples. The screenshots show sample data. What was also tried on a real watch is in [docs/TESTED.md](docs/TESTED.md).
+
+# License
+
+The source code, scripts and documentation are under the [MIT license](LICENSE). The databases in `patches/data/` keep the licenses of their [sources](#data-sources): cities and harbours CC BY 4.0, Czech name days CC BY-SA 4.0. The license does not cover Suunto's firmware or trademarks, and it gives nobody the right to publish a built image, because that contains Suunto's code.
 
 # Copyright and disclaimer
 

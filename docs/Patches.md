@@ -1282,7 +1282,7 @@ During the build `build_corium.py` copies tables out of the original image into 
 - The factory heading is a flat `atan2` of the X, Y axes (`HEAD_CALC`). With the option on `tilt_hook` projects the magnetometer into the horizontal plane by the accelerometer.
 - The factory calibration does not know the offset of the Z axis, `tl_fit` keeps computing it while the watch is tilted. Until it is known, the heading is flat. It is stored in `EE_TILTZ` when the compass stops.
 - The accelerometer runs only together with the compass (`tilt_tick`). When 12 o'clock points almost vertically, the last heading is held.
-- **Verified in the emulator** with injected samples: an error up to 6° at a tilt of 20–60°. The signs of the axes have to be confirmed on the watch.
+- **Verified in the emulator** with injected samples: an error up to 6° at a tilt of 20–60°. Confirmed later on a real watch.
 
 ### 3.103 `DIVE`: dive time and maximum depth (1.7.2)
 - The rows `dvTimeV` and `dvMaxV` in the cycle of the bottom row. The time runs from 0.6 m, stops below 0.4 m and adds up. Leaving the mode clears both.
@@ -1666,7 +1666,7 @@ The emulator showed both bugs only with new tests (steps 4d and 4e in section 5)
 - **Use:** `acView` asks `Start?`, only `DOWN` (`Yes`) starts it. `NEXT` intentionally does nothing here, so that a double press in the menu does not start it. `afView` runs until `BACK` closes it, without a timeout.
 - **How it works:** `af_cb` (soft timer, 0.1 s, `I_NODE`) continuously plays random tones of 2.5–4.5 kHz (`BZ_TONE`). It calls `BZ_START` only at `BZ_ON = 0`: with the buzzer running it would turn off its supply pins (P54–P56) and there would be silence, which is how the first release went silent after one tone. It also flashes the backlight 2.5× per second. `af_enter` stores `VOL` and `FADE` in RAM shared with the variometer and sets the volume `10`, `Fade Off`, brightness `100` and red. `af_exit` restores everything (the light through `fl_off`), nothing is written to the EEPROM. It sounds and flashes in `Stealth` too.
 - **An alarm over the siren:** an open alarm screen pauses the siren, it continues after closing. `al_light` sets `AF_RING`, `af_exit` then turns the light on again for the alarm.
-- **Verified in the emulator:** `BACK`, a long `BACK`, an alarm on top, a snoozed alarm in the background, `Stealth`, `LIGHT` while running: silence and darkness after leaving, `Fade`, volume, brightness and colour identical to the values before the start. The real loudness is not verified.
+- **Verified in the emulator:** `BACK`, a long `BACK`, an alarm on top, a snoozed alarm in the background, `Stealth`, `LIGHT` while running: silence and darkness after leaving, `Fade`, volume, brightness and colour identical to the values before the start. On a real watch the siren is loud and continuous, the loudness was not measured.
 
 ### 3.151 Concurrent alarms and time changes (2.0.3)
 - **Reason:** in 2.0.2 only the first alarm rang when several had the same minute, `Once` of the others did not turn off, an alarm in the minutes 2:00–2:59 did not ring at the spring change, it rang twice in the autumn, and `Nap alarm` shifted by an hour across a time change.
@@ -1683,7 +1683,7 @@ The emulator showed both bugs only with new tests (steps 4d and 4e in section 5)
 ### 3.152 `Tilt 3D`: learning and the factory automatic calibration (2.0.3)
 - **Learning:** `tl_fit` has two levels (`TL_ZOK` 0 unknown, 1 exact, 2 rough offset of the z axis). The rough one can be estimated from a tilt of about 20° (`TL_WMIN`), the exact one replaces it as soon as there are enough data (`TL_WFINE`).
 - **Automatic calibration:** while the compass runs, the factory code refines the X and Y offset from random movements, and tilting while walking spoiled it. `tilt_acal` (`SITE["MAG_ACAL"]`, `0x33618`) discards the step when `Tilt 3D` is on and the watch is tilted by more than 5° or moving. With `Tilt 3D` off the behaviour is factory.
-- **Verified** by a simulation with the compiled code: a tilt while walking of 15° (standard deviation) gives a mean error of 3° instead of 49°, 8° gives 3° instead of 21°, 3° gives 6° instead of 9°. The axes of the accelerometer have to be confirmed on the watch.
+- **Verified** by a simulation with the compiled code: a tilt while walking of 15° (standard deviation) gives a mean error of 3° instead of 49°, 8° gives 3° instead of 21°, 3° gives 6° instead of 9°. The axes were confirmed later on a real watch.
 
 ### 3.153 Cleanup and unification (2.0.3)
 - The values in the editors are at the same height as in the factory ones (`nxStyMid`, formerly 3 px higher).

@@ -153,7 +153,7 @@ Port 2, active low: UP `P2.0`, NEXT `P2.1`, DOWN `P2.2`, LIGHT `P2.3`, BACK `P2.
 
 - 25 measurements per second and falls asleep after 180 s in the original.
 - The heading is a flat `atan2` of the X and Y axes, so it is right only when the watch is level.
-- While the compass runs, the original firmware keeps correcting the centre of X and Y from everyday movements. Tilted samples pull it away. In a simulation of walking with a tilt of 15 degrees (standard deviation) the average error was 49 degrees, and 3 degrees with the correction of Corium 2.0.3. The signs of the accelerometer axes are *unconfirmed* on a real watch.
+- While the compass runs, the original firmware keeps correcting the centre of X and Y from everyday movements. Tilted samples pull it away. In a simulation of walking with a tilt of 15 degrees (standard deviation) the average error was 49 degrees, and 3 degrees with the correction of Corium 2.0.3. On a real watch Tilt 3D shows the right direction, its accuracy was not measured.
 
 **Motion**
 
