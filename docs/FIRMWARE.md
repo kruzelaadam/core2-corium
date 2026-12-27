@@ -2,7 +2,7 @@
 
 What is known about the watch and its official Application firmware **1.14.2**. It was found by reading the firmware image, by running it in the [emulator](https://github.com/kruzelaadam/core2-emulator) and by flashing real watches. It describes behaviour, addresses and formats. It contains no firmware code.
 
-The hardware has its own, newer and more detailed documentation in [core2-hardware](https://github.com/kruzelaadam/core2-hardware), including the link between the two chips and the bootloaders. Where the two differ, core2-hardware is right.
+The hardware has its own, more detailed documentation in [core2-hardware](https://github.com/kruzelaadam/core2-hardware), including the link between the two chips and the bootloaders. This document keeps to what is needed for changing the firmware.
 
 All addresses are valid for 1.14.2 only. The complete machine-readable map with several hundred names is [`patches/port_1_14_2.py`](../patches/port_1_14_2.py), and the registers of the Epson chip are described in the [emulator README](https://github.com/kruzelaadam/core2-emulator#hardware). Statements marked *estimate* or *unconfirmed* were not measured on a watch.
 
@@ -25,15 +25,15 @@ All addresses are valid for 1.14.2 only. The complete machine-readable map with 
 
 | Part | What it is |
 |---|---|
-| Main processor | Epson **S1C31W74** (die mark C31W74201), Cortex-M0+, up to 20 MHz, 512 KiB flash, 128 KiB RAM, LCD controller, clock with a 32.768 kHz crystal |
+| Main processor | Epson **S1C31W74** (die mark C31W74201), Cortex-M0+, up to 21 MHz (its internal oscillator gives up to 20 MHz), 512 KiB flash, 128 KiB RAM, LCD controller, clock with a 32.768 kHz crystal |
 | Bluetooth | Nordic **nRF54L10**, its own flash and its own signed firmware with MCUboot |
 | Display | segment glass, 72 segments × 32 commons: a dot matrix of 51 × 32 pixels in three bands, a ring of 120 marks and icons |
 | Pressure and temperature | ST **LPS27HHW** (I2C `0x5C`) |
 | Magnetometer | Bosch **BMM350** (I2C `0x14`) |
-| Motion | Bosch **BMI2** family accelerometer: steps and the wrist-raise gesture are detected by the sensor itself |
+| Motion | Bosch **BMI270** (I2C `0x68`), accelerometer and gyroscope: steps and the wrist-raise gesture are detected by the sensor itself |
 | Settings memory | 24xx512 I2C EEPROM, 64 KiB (I2C `0x50`) |
 | Light | red and green backlight, dimmed by software (see [Backlight](#10-backlight)) |
-| Sound | buzzer, supplied through P5.4 to P5.6 |
+| Sound | buzzer, tone on P1.0. P5.4 to P5.6 are high while it sounds |
 | Battery | CR3032 coin cell, about 500 mAh nominal |
 
 Inside the firmware the watch is called **Explorer**.
@@ -42,8 +42,9 @@ Inside the firmware the watch is called **Explorer**.
 
 | Address | Contents |
 |---|---|
+| `0x00000000` | first stage, which runs after a reset. It is not in any package. The boot record lies in its area at `0x1D00` and `0x1E00` |
 | `0x00002000` | Bootloader 1 (1.0.44) |
-| `0x0000A000` | Bootloader 2 (1.0.44) |
+| `0x0000A000` | Bootloader 2 (1.0.44), the same program built for another address |
 | `0x00012000` | Application. The official one ends at `0x5590C` |
 | `0x0007DC00` to `0x0007FFFF` | data the firmware keeps in flash, for example factory data. Never write over it |
 | `0x20000000` | variables, `.bss` ends at `0x20003AC4` |
@@ -80,10 +81,12 @@ The JSON has `meta.file_count` = 4, `meta.package_version` and for every part `t
 
 - The CRC-32 of a whole sealed file is therefore always `558161692` (`0x2144DF1C`), and that is also the `crc32` of all three Epson parts in the JSON.
 - The Application is protected by this checksum, not by a signature. The Bluetooth image **is** signed, so it can only be passed on unchanged.
-- Bootloader 1 computes the CRC over the received Application without its last 4 bytes and compares it with them (routines at `0x2C16` and `0x3350`). Nothing may follow the trailer. Static analysis shows a similar check in Bootloader 2 at `0xB388`.
-- The watch asks for the parts it wants. It ignores a package that is not **newer** than the installed one, and does not read an Application with the **same length and CRC** as the installed one. As the CRC is the same for every sealed image, a modified Application must have a different length.
+- Only one of the two bootloaders is active, the other is a spare that receives the next version. The active one is written in the boot record. How they work is described in [Bootloaders](https://github.com/kruzelaadam/core2-hardware/blob/main/docs/bootloaders.md).
+- The bootloader computes the CRC over the received Application without its last 4 bytes and compares it with them (in Bootloader 1 the routines at `0x2C16` and `0x3350`). Nothing may follow the trailer.
+- The watch asks for the parts it wants. The running Application accepts only an offer with a **newer** version. The bootloader then writes the Application when the offered version is **different** from the recorded one, or when the image in flash is damaged.
+- Give a modified Application a **different length** than the installed one. In early attempts an image of the same length was not read. The reason was not found: the bootloader itself compares versions and checksums, not lengths.
 - Do not change the version word at `0x34`. The higher version belongs only to the JSON.
-- `002C.03` on the display means that a damaged image arrived, usually because something edited it after it was sealed.
+- `Err.002C.03` on the display: `002C` is the version of the active bootloader (44, so 1.0.44) and `03` is the reason. It means that a part could not be transferred: too many failed attempts, or an image with a wrong checksum. The usual cause of a wrong checksum is an edit after the image was sealed. `02` would mean that the list of offered versions did not arrive or lacks a needed part.
 - A version shown on the watch does not prove that the Application was written. The log of the transfer does: the blocks of type 2 have to add up to its whole length.
 
 The rules are implemented in [`rebuild_application_zip.py`](../scripts/rebuild_application_zip.py) and [`validate_package.py`](../scripts/validate_package.py). The transfer itself is described in [core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher).
@@ -161,7 +164,7 @@ Port 2, active low: UP `P2.0`, NEXT `P2.1`, DOWN `P2.2`, LIGHT `P2.3`, BACK `P2.
 - The original has one alarm. A minute observer compares hour and minute, runs only while the alarm is on, and snoozes for 5 minutes up to 12 times. The repeat setting is not stored in EEPROM.
 - An alert manager plays the alarm, the Storm alarm, the reminder of the reference and the step target. The end of a countdown is a separate beep outside of it. That is why two of them at once could silence each other.
 - Stopping a sound (`0x2B59A`) in fact only mutes the buzzer. The melody goes on inside and can be heard again. `0x2B600` really ends it.
-- Starting the buzzer again while it sounds switches off its supply pins, so a continuous tone may change only the frequency.
+- Starting the buzzer again while it sounds switches off P5.4 to P5.6 (its drive or supply), so a continuous tone may change only the frequency.
 
 ## 10. Backlight
 
@@ -188,7 +191,7 @@ With the same use Corium costs about a week out of 15 months on an idle watch fa
 
 ## 12. Bluetooth and time from the phone
 
-- The Epson chip talks to the Nordic chip over a serial line. The Nordic part was not studied.
+- The Epson chip talks to the Nordic chip over a serial line at 115,200 baud, in packets with a CRC-32. The Nordic chip holds the Bluetooth stack and the pairing keys and translates between the phone and the Epson chip. Its firmware 1.0.54 is a signed MCUboot image built on Zephyr. The packets and what is sent in them are described in [Communication](https://github.com/kruzelaadam/core2-hardware/blob/main/docs/communication.md).
 - The phone sends UTC in seconds, the time zone in minutes and a flag for summer time. The original firmware just sets the clock from it.
 - A sync that jumps over the first second of an alarm's minute makes that alarm miss its minute in Corium. The original uses the same kind of comparison, but the same test on it was not finished.
 

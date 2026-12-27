@@ -83,7 +83,7 @@ In Flasher II choose 1.14.2, turn on **Flash original firmware** and flash. The 
 | The watch does not start the download | the offered version must be higher than the installed one, and the length of the image different from the installed one |
 | The watch wants to continue an older download | offer the next version in *Expert mode*, for example 1.14.4 |
 | The transfer stopped | the watch checks the whole image before it uses it. Start again, and if the watch wants to continue from the middle, offer the next version as above |
-| `002C.03` on the watch | a damaged image arrived. Build it again and do not edit the finished `.bin` |
+| `002C.03` on the watch | the transfer of a part failed: too many failed attempts, or an image with a wrong checksum. Try again with the phone close to the watch. If it comes back, build the image again and do not edit the finished `.bin` |
 | **The watch keeps crashing** | hold **all five buttons for about 15 seconds** until the update screen appears, then flash again. It is a function of the original firmware |
 | An old crash screen after flashing | it stays in memory until the watch restarts |
 
