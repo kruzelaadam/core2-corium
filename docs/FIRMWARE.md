@@ -2,6 +2,8 @@
 
 What is known about the watch and its official Application firmware **1.14.2**. It was found by reading the firmware image, by running it in the [emulator](https://github.com/kruzelaadam/core2-emulator) and by flashing real watches. It describes behaviour, addresses and formats. It contains no firmware code.
 
+The hardware has its own, newer and more detailed documentation in [core2-hardware](https://github.com/kruzelaadam/core2-hardware), including the link between the two chips and the bootloaders. Where the two differ, core2-hardware is right.
+
 All addresses are valid for 1.14.2 only. The complete machine-readable map with several hundred names is [`patches/port_1_14_2.py`](../patches/port_1_14_2.py), and the registers of the Epson chip are described in the [emulator README](https://github.com/kruzelaadam/core2-emulator#hardware). Statements marked *estimate* or *unconfirmed* were not measured on a watch.
 
 - [1. Hardware](#1-hardware)

@@ -8,10 +8,11 @@
 
 This repository has everything needed to build **Corium 2.0.3** yourself from **your own copy** of the official firmware 1.14.2: the full source code of every patch, the build and packaging scripts, the porting tools and the documentation. The official firmware itself is not here, see [Copyright and disclaimer](#copyright-and-disclaimer).
 
-## The three projects
+## The four projects
 
 | Project | What it is for |
 |---|---|
+| **[core2-hardware](https://github.com/kruzelaadam/core2-hardware)** | **the watch itself**: everything known about the hardware: processor, display, sensors and their ranges, battery, memory, the Bluetooth chip and how the chips talk to each other, both bootloaders |
 | **Corium** (this repository) | the modified firmware: sources, build, documentation |
 | **[core2-ota-flasher](https://github.com/kruzelaadam/core2-ota-flasher)** | **the OTA tool**: Suunto Core 2 Flasher II, an app that sends the finished firmware to the watch over Bluetooth |
 | **[core2-emulator](https://github.com/kruzelaadam/core2-emulator)** | **the emulator**: a Renode model of the watch with a browser console. The screenshots below come from it, and you can try a build there before it touches a real watch |
@@ -34,7 +35,7 @@ More documents:
 - **[docs/INSTALL.md](docs/INSTALL.md)**: how to get Corium into the watch, back to the official firmware, and help when it fails.
 - **[docs/BUILDING.md](docs/BUILDING.md)**: how the firmware image and the patches work, how to add a setting or an app, how to test and how to port to a newer official firmware.
 - **[docs/FIRMWARE.md](docs/FIRMWARE.md)**: what is known about the hardware of the watch and about the original firmware: chips, memory maps, screen system, alarms, sensors, update package, power.
-- **[docs/Patches.md](docs/Patches.md)**: technical notes on every single patch, RAM and EEPROM maps (in Czech).
+- **[docs/Patches.md](docs/Patches.md)**: technical notes on every single patch, RAM and EEPROM maps.
 - **[CHANGELOG.md](CHANGELOG.md)**: release notes of every version.
 
 ## Highlights

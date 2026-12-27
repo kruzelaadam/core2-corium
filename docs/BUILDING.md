@@ -1,6 +1,6 @@
 # Building, changing and porting Corium
 
-How the firmware image of the Suunto Core 2 is put together, how Corium gets into it and how to add something of your own. The build commands themselves are in the [README](../README.md#build-it-patch-it-flash-it). Notes on every single patch are in [Patches.md](Patches.md) (in Czech), facts about the watch and the original firmware in [FIRMWARE.md](FIRMWARE.md).
+How the firmware image of the Suunto Core 2 is put together, how Corium gets into it and how to add something of your own. The build commands themselves are in the [README](../README.md#build-it-patch-it-flash-it). Notes on every single patch are in [Patches.md](Patches.md), facts about the watch and the original firmware in [FIRMWARE.md](FIRMWARE.md).
 
 - [1. The Application image](#1-the-application-image)
 - [2. How the build works](#2-how-the-build-works)
