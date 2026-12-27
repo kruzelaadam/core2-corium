@@ -2,6 +2,214 @@
 
 Release notes of every Corium version, newest first. Each version is built from the official Suunto Core 2 Application firmware 1.14.2.
 
+## Corium 2.0.3 (26.12.2026)
+
+Corium 2.0.3 is an update of Corium, an alternative firmware for the Suunto Core 2.
+This release fixes the alarms and makes the compass more accurate while you walk. Everything from Corium 2.0.2 stays.
+
+### Alarm
+
+- Fixed: two or three alarms set to the same minute ring together and one confirmation closes them all. Before, a Once alarm could stay on and ring again the next day
+- Fixed: an alarm that comes while another one is snoozed is no longer lost
+- Fixed: an alarm keeps ringing when a countdown ends at the same time. Before, it went silent and stayed on the screen
+- Fixed: when a second alarm or Nap alarm comes while the first one rings, one screen shows the new time and one key closes both
+- Fixed: Alt. alarm waits until a ringing alarm is closed, before one silenced the other
+- Fixed: when daylight saving starts, an alarm set inside the skipped hour rings at the new time, for example at 3:00
+- Fixed: when daylight saving ends, an alarm set inside the repeated hour rings only once
+- Fixed: Nap alarm rings after the chosen time also when the clock changes in the meantime, by daylight saving, by the phone or by hand
+- Fixed: Sunrise al. rang under the title Nap alarm
+- Fixed: with button tones Off, Alt. alarm kept sounding for a while after you closed it
+
+### Compass
+
+- Tilt 3D learns also from small tilts of about 20 degrees, usually in 10 to 30 seconds. Before it needed about 45 degrees
+- Tilt 3D: walking with a swinging arm no longer spoils the automatic calibration of the watch. In a simulation the average error with a tilt of 15 degrees went down from 49 to 3 degrees
+- With Tilt 3D Off the compass works as before
+- Fixed: the Steps to go row was shown with the compass asleep also when Steps to go was Off
+
+### Bottom row and Stealth
+
+- The altitude row measures right after you switch to it and then every 10 seconds. Before it measured every second for the first minute and a half, which used more battery
+- Stealth asks also before it turns off, Stealth off?, with UP + Light and in Settings > General > Stealth. DOWN or NEXT confirms, BACK changes nothing
+- Fixed: with a hidden pressure trend the Stealth dot could stay on the watch face after Stealth was turned off
+
+### Button tones
+
+- Fixed: the Light button could beep shorter or longer depending on whether the backlight was lit. Every beep now has the same length as in the original firmware
+
+### Backlight
+
+- With Fade On and Brightness 100 % the processor rests while the light is on, as in the original firmware. Fading in and out stays the same
+
+### Texts and screens
+
+- Values in the Corium editors are at the same height as in the original ones
+- Batt counter: NEXT: set instead of Set: NEXT, the same as in Morse
+- Czech: corrected and unified names, for example Alarmy, Krokoměr and Cíl splněn
+
+### After the update
+
+- Turn Compass > Tilt 3D on if you want the more accurate heading while you walk, it is Off by default
+- Known issue: rarely, Settings > Display may not open. Please go back and try again. The cause was not found, reports with the exact steps help
+
+### Data sources
+
+- Cities: GeoNames (geonames.org), CC BY 4.0
+- Tides: TICON-4 (doi 10.17882/109129), CC BY 4.0
+- Declination: World Magnetic Model 2025, NOAA NCEI and British Geological Survey, public domain
+- Czech name days: Wikipedia, CC BY-SA 4.0
+
+## Corium 2.0.2 (26.12.2026)
+
+Corium 2.0.2 is an update of Corium, an alternative firmware for the Suunto Core 2.
+This release brings the time zone of the watch by city with its own daylight saving, a choice of bottom rows, a cycle speed, a name day app and a siren. Everything from Corium 2.0.1 stays.
+
+### Location
+
+- Time: choose the time zone of the main clock by city, the same as City or Custom. Settings > General > Location > Time. It replaces Default TZ and DST in Time-date. The clock moves to the new zone at once
+- Daylight saving of the main clock follows the rules of the chosen city and changes without the phone. A sync with the phone never adds the hour twice
+- Sunrise and sunset are shown in the time of the watch, also for a city in another time zone
+
+### Display
+
+- Bottom rows: turn off the bottom rows you do not use, DOWN and BACK on the watch face skip them. Cycle is not affected. Settings > Display > Watch face > Bottom rows
+- Cycle speed: 1 to 10 seconds for the top and the bottom line. Settings > Display > Watch face > Cycle speed
+
+### Apps
+
+- Name day: today's Czech holiday or name day, UP and DOWN show other days, NEXT returns to today. Apps > Clocks > Name day
+- Alarm: a siren that warns the people around you. Random loud tones at full volume and a flashing red backlight. It asks first, DOWN starts it and BACK stops it. It has no time limit and it also sounds in Stealth. Apps > Utility > Alarm
+
+### Other
+
+- The alarm icon is shown only when an alarm rings later today or tomorrow. Sunrise alarm rings every day, so the icon stays on with it
+- Fixed: some texts stayed in English in the Czech menus, for example Always in Seconds ring
+- Fixed: Sunrise alarm and Sun compass were wrong with a city in another time zone than the watch
+- Fixed: a newly chosen city was used for sunrise and sunset only from the next day after a sync with the phone
+
+### After the update
+
+- Your time zone stays as Custom. Choose Settings > General > Location > Time > By city to follow your city
+- Please check your alarms if you update from Corium 1.6.1 to 1.7.3 or from an early 2.0.1
+- Known issue: rarely, Settings > Display may not open. Please go back and try again. The cause was not found, reports with the exact steps help
+
+### Data sources
+
+- Cities: GeoNames (geonames.org), CC BY 4.0
+- Tides: TICON-4 (doi 10.17882/109129), CC BY 4.0
+- Declination: World Magnetic Model 2025, NOAA NCEI and British Geological Survey, public domain
+- Czech name days: Wikipedia, CC BY-SA 4.0
+
+## Corium 2.0.1 (25.12.2026)
+
+Corium 2.0.1 is a feature release of Corium, an alternative firmware for the Suunto Core 2.
+This release brings a city database, automatic declination, a tide database, Czech holidays and name days, the Czech language, a locked bearing with Steps to go and a cycling top line.
+
+### Location
+
+- City database: Settings > General > Location > City offers about 1200 cities by continent and country. One choice sets sunrise, the moon, sidereal time and Home city in Dual time
+- Sunrise, Moon and Sidereal can each use the city or their own location
+- Dual time: choose a city, UTC or Custom. Daylight saving of the chosen city is applied automatically
+
+### Compass
+
+- Declination: Manual or Database. Database calculates the declination from the location and the date (World Magnetic Model 2025) and is valid to 2029
+- Locked bearing: DOWN goes through the bearing, Steps to go, altitude, pressure, temperature and steps while the lock stays on
+- The lock and the remaining distance are kept when you leave the compass. Steps to go counts only while the compass screen is open. Both are kept only until a restart
+- Hold UP locks the current direction again and restarts Steps to go. UP unlocks
+- Steps to go can now be set far beyond 2500 m, in kilometers or miles
+
+### Tide wave
+
+- Tides can be calculated from a database of 200 harbours. Hold NEXT in Tide wave to choose Manual or a harbour. For orientation only, not for navigation
+
+### Display
+
+- Czech holidays and name days: a bottom row of their own (DOWN on the watch face) and an item for Top line and Var. line, in every language. Settings > Display > Watch face > Name days turns them on
+- Top line has Cycle: two or three items in turn, for example the date and the name day. The top and the bottom line change at the same moment, every 3 seconds
+- Seconds in the top line are shown as a number only
+- The bottom line no longer redraws every second when its content did not change
+
+### System
+
+- Czech language with accents: Settings > General > Language
+- Stealth: hold UP and LIGHT now asks for confirmation
+- Stealth: the backlight is red while it is on and your own color returns when it ends. Alarms and events do not turn on the backlight
+- Stealth: Bluetooth update is blocked, both in the menu and with DOWN and BACK
+- Stealth: all sounds are off and return exactly as they were
+
+### Other
+
+- Fixed: arrows in Mag. field and on other screens are shown only where the buttons work
+- Fixed: alarms were saved to a wrong alarm (since 1.6.1). Weekend also hid the Zulu row until a restart and Custom could restart the watch. Please check your alarms after the update
+- Fixed: Flashlight is always green, also with a red backlight and in Stealth
+- Fixed: the word Calibration could appear in another language
+- Texts and icons are drawn faster, Cycle and the steps row on the watch face take less battery
+- Known issue: rarely, Settings > Display may not open. Please go back and try again. The cause was not found, reports with the exact steps help
+
+### Data sources
+
+- Cities: GeoNames (geonames.org), CC BY 4.0
+- Tides: TICON-4 (doi 10.17882/109129), CC BY 4.0
+- Declination: World Magnetic Model 2025, NOAA NCEI and British Geological Survey, public domain
+- Czech name days: Wikipedia, CC BY-SA 4.0
+
+## Corium 1.7.3 (24.12.2026)
+
+Corium 1.7.3 is a feature release of Corium, an alternative firmware for the Suunto Core 2.
+This release brings Stealth mode, distance from steps, a changing line on the watch face, a battery change reminder, folders in Settings and Apps, and new apps for swimming, flying, astronomy, time and conversions.
+
+### Display
+
+- Var. line in Display > Watch face: a new bottom row that shows two or three chosen items in turn, 2 seconds each. The setting shows a preview of every item
+- Top line in Display > Watch face: choose what is shown above the time instead of the date. The date then moves to the bottom rows
+
+### Alti-baro
+
+- The log counts steps. With Step length set, the steps row also shows the distance. The logbook has a page with steps and distance
+
+### Compass
+
+- Steps to go: enter a distance from 10 to 2500 m or yd and the compass shows how much is left. A tone sounds at the goal. Counted from steps and Step length, 75 cm when it is off. Expect an error of 5 to 10 %
+- The Go row stays visible while the compass sleeps, the steps are still counted
+
+### Apps
+
+- Pool count: counts pool lengths with the compass and the motion sensor. Set the pool length, NEXT starts and stops, UP and DOWN correct the count. Shows distance, time and rest. The compass runs at a quarter of its usual rate to save power. Not tested in real swimming yet, please check the count
+- G-meter: current, lowest and highest g. UP or DOWN resets them. Up to 8 g
+- Variometer: climb and sink rate in m/s or ft/min. NEXT turns on beeps while climbing
+- Sidereal: local sidereal time, NEXT shows the position of Polaris around the pole, its altitude and azimuth
+- Sun compass is now Sun & moon: it also shows the height of the sun, NEXT switches to the moon
+- Sidereal and Sun & moon need the location set for sunrise and the right time zone
+- Swatch time: internet time in beats
+- Binary time: hours, minutes and seconds in binary
+- Metronome: UP and DOWN set beats per minute, NEXT starts and stops. Leaving the app stops it
+- Days until: counts the days to a date, also as a bottom row
+- Converter: length, weight, temperature, speed, pressure, volume, area, energy, power, force, time and angle. NEXT goes through quantity, units and digits, UP and DOWN change them
+- G-meter, Variometer and Pool count use their sensors only while open. Leaving the app also ends the swim
+
+### System
+
+- Settings and Apps are sorted into folders, the menus are much shorter
+- Apps: Clocks (Epoch time, Swatch time, Binary time, Sidereal, Days until), Outdoor (Sun & moon, Position fix, Tide wave, Storm dist.), Sensors (Level, G-meter, Variometer, Press O2, Boiling pt.), Counters (Pool count, Tally, Metronome), Utility (Converter, PIN memory, Morse)
+- General: Buttons (Auto-lock, Hold time, Auto exit), Battery (Batt counter, Indicators), System (Reset settings, Developer)
+- Time-date: Zones (Dual time, Default TZ, Zulu time, DST), Alarm opt. (Snooze, Snooze rep., Alarm light), Accuracy (Calibr. RTC, TCXO RTC)
+- Display: Light (Light button, Light color, Brightness, Duration, App light, Fade), Raise wake (Raise to wake, Raise sens.), Watch face (Top line, Var. line)
+- Alti-baro: Alarms (Storm alarm, Storm sens., Alt. alarm), Sensor (Abs. pres., Temp offset, Sensitivity)
+- Compass: Heading (Declination, North, Tilt 3D)
+- Alarms and the Storm alarm are also shown over the deepest menus
+- Stealth: mutes everything, including alarms, the countdown and the Storm alarm. Hold UP and LIGHT on the watch face or use Settings > General > Stealth. The dot in the middle of the pressure trend icon blinks while it is on. It turns off after a restart. Sound settings stay as they were
+- Step length: Settings > General > Step, used everywhere. Off or 30 to 150 cm
+- With the step counter off, steps are counted only while a log records or the compass is open with Steps to go, then the counting stops to save power
+- Batt counter, now in General > Battery: NEXT opens a menu with the date of the last battery change, the expected battery life and an alert that reminds you to replace the battery
+
+### Other
+
+- This build replaces both earlier 1.7.3 builds. Do not flash those, they can crash on the watch face
+- Fixed: the watch crashed on the watch face when the date was shown in the top line
+- Fixed: the watch could crash after flashing or after a restart, before the watch face appeared. This also affects 1.7.2
+- If a watch ever keeps crashing: hold all five buttons for about 15 seconds until the update screen appears, then flash again. An old crash screen can stay visible after flashing until the watch restarts
+
 ## Corium 1.7.2 (23.12.2026)
 
 Corium 1.7.2 is a feature release of Corium, an alternative firmware for the Suunto Core 2.
@@ -61,6 +269,8 @@ This release brings the log and logbook of the first Suunto Core, tilt compensat
 - Press O2: oxygen pressure at the current altitude in % of sea level
 - Sun compass: point 12 at the sun, the wide mark on the circle is north
 - Position fix: aim at two landmarks, enter the bearing and distance between them from the map, and read how far and in which direction from them you are
+- Tide wave: NEXT switches between the wave and the water level in m or ft, now and at every high and low tide. Hold NEXT sets a known high tide, its level and the level of the low tide
+- Fixed: the Tide wave graph no longer runs into the mode line at spring tides
 - PIN memory: up to 10 PINs of up to 8 digits, with Edit and Delete. The list goes round. PINs are not encrypted, anyone holding the watch can read them
 - Tally: hold UP to reset, the same as in the stopwatch. The count stays until you reset it or the watch restarts
 - Press O2, Boiling pt. and Level show Sleep and stop measuring after 5 minutes without a key. UP or DOWN wakes them
@@ -78,6 +288,7 @@ This release brings the log and logbook of the first Suunto Core, tilt compensat
 - Renamed: Nap alarm, Epoch time, Sun compass and PIN memory, written like the original menus
 - About: EEPROM and RAM usage below Battery. About stays open, it no longer returns to the watch face by itself
 - Fixed: a button pressed in the last second before the backlight goes out now keeps it on
+- Fixed: Tone guides now confirm a change in every setting added by Corium
 - Sync App removed from Settings > General, Update stays
 
 ## Corium 1.6.1 (23.12.2026)

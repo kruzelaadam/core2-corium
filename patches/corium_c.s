@@ -66,7 +66,7 @@ c_tick:                          @ 1 s from dst_main (main context)
     cmp     r1, #4*(AT_MAX+1)
     blo     6b
     b       7f
-5:  bl      SND_STOP
+5:  bl      snd_stop
 7:  bl      alt_tick
     pop     {r4, pc}
 
@@ -151,34 +151,6 @@ boot_c:                          @ from the settings load: 1.4.2 state
 @ running, No (BACK) stops it. Unanswered it repeats up to Time-date > Snooze rep. times.
 
     .thumb_func
-cd_rpt:                          @ -> r0 = Repeat on
-    ldr     r3, =CD_RPT
-    ldrb    r0, [r3]
-    bx      lr
-
-    .thumb_func
-    .global cd_tstop_hook
-cd_tstop_hook:                   @ replaces bl TIMER_STOP(countdown tick) at zero
-    push    {r4, lr}
-    mov     r4, r0
-    bl      cd_rpt
-    cmp     r0, #0
-    bne     9f
-    mov     r0, r4
-    bl      TIMER_STOP
-9:  pop     {r4, pc}
-
-    .thumb_func
-    .global cd_stop_hook
-cd_stop_hook:                    @ replaces bl CD_STOP at zero
-    push    {r4, lr}
-    bl      cd_rpt
-    cmp     r0, #0
-    bne     9f
-    bl      CD_STOP
-9:  pop     {r4, pc}
-
-    .thumb_func
 cd_halt:                         @ stop the countdown as the stock end does (timer, run flag, reload + state)
     push    {r4, lr}
     ldr     r0, =CD_TICK+1
@@ -191,14 +163,27 @@ cd_halt:                         @ stop the countdown as the stock end does (tim
     pop     {r4, pc}
 
     .thumb_func
-    .global cd_reload_hook
-cd_reload_hook:                  @ replaces bl CD_RELOAD at zero
-    push    {r4, lr}
-    bl      cd_rpt
+al_up:                           @ -> r0 and flags: an alarm rings on the screen now
+    push    {lr}
+    ldr     r0, =offView
+    bl      top_is
     cmp     r0, #0
     bne     1f
-    bl      CD_RELOAD
-    pop     {r4, pc}
+    ldr     r0, =VIEW_SNOOZE
+    bl      top_is
+    cmp     r0, #0
+1:  pop     {pc}
+
+    .thumb_func
+    .global cd_zero
+cd_zero:                         @ replaces bl TIMER_STOP at zero and the two calls after it. An alarm that rings now goes on:
+    push    {r4, lr}             @ the stock end would close it and its four beeps would replace the sound for good
+    ldr     r3, =CD_RPT
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    bne     1f
+    bl      cd_halt
+    b       9f
 1:  ldr     r3, =CD_SET          @ Repeat: time left = set time, the 1 s tick keeps running
     ldrb    r0, [r3]
     ldrb    r1, [r3, #1]
@@ -228,18 +213,25 @@ cd_reload_hook:                  @ replaces bl CD_RELOAD at zero
     beq     9f
     bl      goBack
     b       9f
-3:  ldr     r0, =cdRpView
+3:  bl      al_up
+    bne     9f
+    ldr     r0, =cdRpView
     bl      top_is
     cmp     r0, #0
     bne     9f
     ldr     r0, =cdRpView
     bl      openView
-9:  pop     {r4, pc}
+9:  bl      al_up
+    pop     {r4}
+    pop     {r3}
+    beq     10f
+    adds    r3, #0x30636-0x30620  @ behind the beeps (build_corium.py checks the distances)
+10: adds    r3, #0x30620-0x30618  @ behind the three calls
+    bx      r3
 
     .thumb_func
-cd_yes:                          @ NEXT: keep repeating
+cd_yes:                          @ NEXT: keep repeating (cd_rp_exit stops the sound)
     push    {r4, lr}
-    bl      SND_STOP
     movs    r0, #0
     ldr     r3, =CD_MISS
     strb    r0, [r3]
@@ -250,7 +242,6 @@ cd_yes:                          @ NEXT: keep repeating
     .thumb_func
 cd_no:                           @ BACK: stop the countdown
     push    {r4, lr}
-    bl      SND_STOP
     bl      cd_halt
     bl      goBack
     movs    r0, #1
@@ -259,7 +250,7 @@ cd_no:                           @ BACK: stop the countdown
     .thumb_func
 cd_rp_exit:                      @ view closed: silence
     push    {r4, lr}
-    bl      SND_STOP
+    bl      snd_stop
     movs    r0, #1
     pop     {r4, pc}
 
@@ -468,7 +459,7 @@ cd_up:                           @ UP in the countdown screen: a start by hand c
     .align  2
     .ltorg
 
-@ ---- General > Batt counter: months since the battery was changed, NEXT sets the date ----
+@ ---- General > Batt counter: months since the battery was changed; NEXT: menu (corium_h.s) with the date, the alarm and the maximum ----
 
     .thumb_func
 bc_months:                       @ -> r0 = whole months since the change date, -1 if not set
@@ -506,10 +497,14 @@ bc_months:                       @ -> r0 = whole months since the change date, -
     pop     {r4, r5, pc}
 
     .thumb_func
-bc_enter:
-    push    {r4, lr}
-    ldr     r3, =BC_STEP
+bc_enter:                        @ months shown (also back from the menu)
     movs    r0, #0
+    b       1f
+    .thumb_func
+bc_exit:                         @ editor left
+    movs    r0, #0
+1:  push    {r4, lr}
+    ldr     r3, =BC_STEP
     strb    r0, [r3]
     movs    r0, #FIELD
     bl      blinkStop
@@ -518,13 +513,10 @@ bc_enter:
     pop     {r4, pc}
 
     .thumb_func
-bc_next:                         @ NEXT: show -> day -> month -> year -> save
+bc_ed_enter:                     @ Batt counter > Changed: from the saved date, or today
     push    {r4, r5, lr}
     ldr     r4, =BC_STEP
-    ldrb    r0, [r4]
-    cmp     r0, #0
-    bne     2f
-    ldr     r3, =BC_DATE         @ start from the saved date, or today
+    ldr     r3, =BC_DATE
     ldr     r2, =BC_ED
     ldrb    r0, [r3, #1]
     cmp     r0, #0
@@ -550,8 +542,15 @@ bc_next:                         @ NEXT: show -> day -> month -> year -> save
     bl      hb_redraw
     movs    r0, #FIELD
     bl      blinkStart
-    b       9f
-2:  cmp     r0, #3
+    movs    r0, #1
+    pop     {r4, r5, pc}
+
+    .thumb_func
+bc_next:                         @ NEXT: day -> month -> year -> save
+    push    {r4, r5, lr}
+    ldr     r4, =BC_STEP
+    ldrb    r0, [r4]
+    cmp     r0, #3
     bhs     5f
     adds    r0, r0, #1
     strb    r0, [r4]
@@ -573,15 +572,16 @@ bc_next:                         @ NEXT: show -> day -> month -> year -> save
     strb    r0, [r3, #2]
     ldr     r0, =bcRec
     bl      persSave
-    ldr     r0, =beepPat
-    movs    r1, #1
-    movs    r2, #0
-    bl      beep
+    ldr     r3, =BCF             @ new battery: its alarm starts again
+    ldrb    r0, [r3, #2]
+    cmp     r0, #0
+    beq     7f
     movs    r0, #0
-    strb    r0, [r4]
-    movs    r0, #FIELD
-    bl      blinkStop
-    bl      hb_redraw
+    strb    r0, [r3, #2]
+    ldr     r0, =bcfRec
+    bl      persSave
+7:  bl      lr_beep
+    bl      goBack
 9:  movs    r0, #1
     pop     {r4, r5, pc}
 
@@ -633,21 +633,17 @@ bc_adj:                          @ r2 = 1 up / 0 down; day 1..31, month 1..12, y
     pop     {r4, r5, pc}
 
     .thumb_func
-bc_back:                         @ BACK: one step back, from the count leave
+bc_back:                         @ BACK: one step back, from the first one leave
     push    {r4, lr}
     ldr     r3, =BC_STEP
     ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     1f
+    cmp     r0, #1
+    bhi     1f
     bl      goBack
     b       9f
 1:  subs    r0, r0, #1
     strb    r0, [r3]
-    cmp     r0, #0
-    bne     2f
-    movs    r0, #FIELD
-    bl      blinkStop
-2:  bl      hb_redraw
+    bl      hb_redraw
 9:  movs    r0, #1
     pop     {r4, pc}
 
@@ -701,7 +697,7 @@ bc_mid_r:                        @ T_FN: months "7", or the edited "12.05." / "2
     pop     {r4, pc}
 
     .thumb_func
-bc_bot_r:                        @ T_FN: "months (16)" / "Set: NEXT" / what is being set
+bc_bot_r:                        @ T_FN: "months (16)" / "NEXT: set" / what is being set
     push    {r4, lr}
     ldr     r3, =BC_STEP
     ldrb    r0, [r3]
@@ -711,7 +707,15 @@ bc_bot_r:                        @ T_FN: "months (16)" / "Set: NEXT" / what is b
     ldr     r1, =bcSetStr
     cmp     r0, #0
     blt     1f
-    ldr     r1, =bcMonStr
+    ldr     r0, =bcMonStr        @ "months (16)": the maximum
+    bl      ae_puts
+    ldr     r3, =BCF
+    ldrb    r0, [r3, #1]
+    movs    r1, #1
+    bl      pnum
+    movs    r0, #')'
+    bl      putChar
+    pop     {r4, pc}
 1:  mov     r0, r1
     bl      ae_puts
     pop     {r4, pc}
@@ -726,19 +730,33 @@ bc_bot_r:                        @ T_FN: "months (16)" / "Set: NEXT" / what is b
     .ltorg
 
     .global bcView
-bcView:     .word nmBcView, bcChildren, 0x1e07
+bcView:     .word nmBcView, bcChildren, 0x1e05
 bcChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, bcPanel
     .word HND_KEYS,  0, bcKeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
+    .word HND_PANEL, 0, PNL_ARROW_R
+bcKeysRef:  .word bcKeys, 4
+bcKeys:
+    .word bc_enter, 0x01
+    .word bc_menu,  0x51
+    .word cal_back, 0x59
+    .word cal_top,  0x5c
+    .global bcEdView
+bcEdView:   .word nmBcEdView, bcEdChildren, 0x1e07
+bcEdChildren:
+    .word HND_PANEL, 0, PNL_FRAME
+    .word HND_PANEL, 0, bcPanel
+    .word HND_KEYS,  0, bcEdKeysRef
+    .word HND_PANEL, 0, PNL_ARROW_L
     .word HND_PANEL, 0, PNL_ARROW_U
     .word HND_PANEL, 0, PNL_ARROW_R
     .word HND_PANEL, 0, PNL_ARROW_D
-bcKeysRef:  .word bcKeys, 9
-bcKeys:
-    .word bc_enter, 0x01
-    .word nap_exit, 0x04
+bcEdKeysRef: .word bcEdKeys, 9
+bcEdKeys:
+    .word bc_ed_enter, 0x01
+    .word bc_exit,  0x04
     .word bc_next,  0x51
     .word bc_up,    0x40
     .word bc_up,    0x45
@@ -760,10 +778,11 @@ bcHints:    .word tdDayStr, tdMonStr, bcYearStr
 bcStr:      .asciz "Batt counter"
 bcChStr:    .asciz "Changed"
 bcNoStr:    .asciz "--"
-bcSetStr:   .asciz "Set: NEXT"
-bcMonStr:   .asciz "months (16)"
+bcSetStr:   .asciz "NEXT: set"
+bcMonStr:   .asciz "months ("
 bcYearStr:  .asciz "Year"
 nmBcView:   .asciz "appBattCounterView"
+nmBcEdView: .asciz "appBattCounterDateView"
     .align  2
 
     .align  2
@@ -1156,7 +1175,6 @@ qnhStr:     .asciz "QNH"
 realStr:    .asciz "Real"
 bpHpa:      .asciz " hPa"
 bpInHg:     .asciz " inHg"
-nmBgMid:    .asciz "appBaroBigGraphPanel"
 nmBpLow:    .asciz "appBaroPressureLowView"
 nmPmView:   .asciz "appPressureModeView"
     .align  2
@@ -1255,16 +1273,20 @@ at_down:
     .thumb_func
 at_exit:
     push    {r4, lr}
+    ldr     r3, =AT_TON          @ no preview: do not cut the confirmation tone of at_ok
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     1f
     bl      at_tstop
-    bl      SND_STOP
-    bl      cal_exit
+    bl      snd_stop
+1:  bl      cal_exit
     pop     {r4, pc}
 
     .thumb_func
 at_ok:
     push    {r4, lr}
     bl      at_tstop
-    bl      SND_STOP
+    bl      snd_stop
     bl      ge_ok
     pop     {r4, pc}
 
@@ -1299,7 +1321,6 @@ atTitle:    .word 4, nmAtView, STR_ATONE, STY_LABEL_TOP
 atRec:      .word 1, ATONE, cdDefault, EE_ATONE
 atWords:    .word atW0, atW1, atW2, atW3, atW4, atW5
 atPats:     .word AT_STOCK, atP1, atP2, atP3, atP4, atP5
-atW0:       .asciz "Default"
 atW1:       .asciz "Rising"
 atW2:       .asciz "Chirp"
 atW3:       .asciz "Double"
@@ -1361,7 +1382,6 @@ cdRpList:   .word cdRpTitle, cdRpVal, PNL_SNZ_YESNO
     TXTP cdRpTitle, FIELD, STY_TPL_TOP, T_FN, cd_rq_r
     TXTP cdRpVal, FIELD, STY_TPL_BIG_MID, T_FN, cd_rem_r
 cdStr:       .asciz "Countdown"
-cdRepeatStr: .asciz "Repeat"
 cdRqStr:    .asciz "Repeat?"
 nmCdRpView:  .asciz "appTimerRepeatView"
     .align  2
@@ -1372,6 +1392,7 @@ nmCdRpView:  .asciz "appTimerRepeatView"
     .thumb_func
     .global al_next
 al_next:                         @ -> r0 = hour * 60 + minute of the next alarm to ring (3 alarms + Nap), -1 if none
+                                 @    r1 = when, in minutes from the last midnight (>= 0x7fff: none)
     push    {r4, r5, r6, r7, lr}
     sub     sp, #12              @ [sp] best hh:mm, [sp+4] slot hh:mm, [sp+8] slot day mask
     ldr     r3, =TIME
@@ -1430,25 +1451,22 @@ al_next:                         @ -> r0 = hour * 60 + minute of the next alarm 
 5:  adds    r4, r4, #1
     cmp     r4, #3
     blo     1b
-    ldr     r3, =NAP_ON          @ Nap armed: rings at NAP_H:NAP_M
+    ldr     r3, =NAP_ON          @ Nap armed: rings in NAP_REM seconds
     ldrb    r0, [r3]
     cmp     r0, #1
     bne     7f
-    ldr     r3, =NAP_H
-    ldrb    r1, [r3]
-    movs    r2, #60
-    muls    r1, r2
-    ldr     r3, =NAP_M
-    ldrb    r2, [r3]
-    adds    r1, r1, r2
-    subs    r0, r1, r6
-    bgt     6f
-    ldr     r2, =1440
-    adds    r0, r0, r2
-6:  cmp     r0, r7
+    ldr     r3, =NAP_REM
+    ldrh    r0, [r3]
+    bl      k_nap_min
+    subs    r1, r0, r6
+    cmp     r1, r7
     bge     7f
-    mov     r7, r0
-    str     r1, [sp]
+    mov     r7, r1
+    ldr     r2, =1440
+    cmp     r0, r2
+    blo     6f
+    subs    r0, r0, r2
+6:  str     r0, [sp]
 7:  ldr     r3, =SRA_ON          @ Sunrise al armed: rings at sunrise + offset
     ldrb    r0, [r3]
     cmp     r0, #0
@@ -1461,8 +1479,10 @@ al_next:                         @ -> r0 = hour * 60 + minute of the next alarm 
     adds    r0, r0, r2
 8:  cmp     r0, r7
     bge     9f
+    mov     r7, r0
     str     r1, [sp]
 9:  ldr     r0, [sp]
+    adds    r1, r6, r7
     add     sp, #12
     pop     {r4, r5, r6, r7, pc}
 
@@ -1532,9 +1552,9 @@ alt_r:                           @ T_FN: "1234 m" / "4049 ft"
     pop     {r4, r5, pc}
 
     .thumb_func
-alt_tick:                        @ 1 s (c_tick): altitude sampling while the face shows the altitude row: every second, 1 min without a key: every 10 s
+alt_tick:                        @ 1 s (c_tick): altitude row on the face: measured twice at once (the value is smoothed), then every 10 s
     push    {r4, lr}
-    ldr     r4, =ALR_ON
+    ldr     r4, =ALR_CNT
     ldr     r3, =VIEW_SP
     ldrb    r0, [r3]
     ldr     r3, =modeIndex
@@ -1545,38 +1565,23 @@ alt_tick:                        @ 1 s (c_tick): altitude sampling while the fac
     ldrb    r0, [r3]
     cmp     r0, #ALT_IDX
     bne     5f
-    bl      row_slow
+    ldrb    r0, [r4]
+    cmp     r0, #ROW_PER
+    blo     2f
+    ldr     r3, =PRES_BUSY       @ somebody else is measuring: next second
+    ldrb    r0, [r3]
     cmp     r0, #0
     bne     9f
+    ldr     r0, =row_cb
+    movs    r1, #0
+    bl      PRES_REQ
     ldrb    r0, [r4]
-    cmp     r0, #0
-    bne     1f
-    movs    r0, #1
-    strb    r0, [r4]
-    bl      ALTI_ON
-1:  movs    r0, #FIELD           @ new value every second
-    bl      notify
-    pop     {r4, pc}
-5:  ldrb    r0, [r4]             @ not shown any more: stop it (ALTI / BARO modes run it themselves)
-    cmp     r0, #0
-    beq     9f
-    movs    r0, #0
-    strb    r0, [r4]
-    ldr     r3, =modeIndex
-    ldrb    r0, [r3]
-    cmp     r0, #1
-    beq     9f
-    cmp     r0, #2
-    beq     9f
-    ldr     r3, =NX_FLD          @ Press O2 / Boiling pt. opened within this second: theirs now
-    ldrb    r0, [r3]
-    cmp     r0, #1
-    beq     9f
-    ldr     r3, =LV_ON
-    ldrb    r0, [r3]
-    cmp     r0, #1
-    beq     9f
-    bl      ALTI_OFF
+2:  subs    r0, #1
+    bhi     6f
+    movs    r0, #ROW_PER
+    b       6f
+5:  movs    r0, #ROW_PER+1       @ not shown: measure as soon as it is
+6:  strb    r0, [r4]
 9:  pop     {r4, pc}
 
     .align  2
@@ -1624,13 +1629,10 @@ upClrSty:   .byte 4,0,0xe8,0, 43,0,5,7, 0,0x02,0,0     @ as the stock empty pane
 almSel:     .word 3, nmAlmSel, almSelL, 3, ALM_SELI, TIME_FMT   @ 24 h centred under the time, 12 h needs the width
 almSelL:    .word almPanel, 1, almWPanel, 0, almWPanel, 2
     TXTP altPanel, FIELD, STY_TPL_BOTTOM, T_FN, alt_r
-almOffStr:  .asciz "Off"
 altNoStr:   .asciz "----"
 altMStr:    .asciz " m"
 altFtStr:   .asciz " ft"
 nmNxaView:  .asciz "appNextAlarmLowerView"
-nmAlmSel:   .asciz "appNextAlarmPanel"
-nmAlmBell:  .asciz "appNextAlarmBellPanel"
 nmPrsView:  .asciz "appPressureLowerView"
 nmAltView:  .asciz "appAltitudeLowerView"
     .align  2
@@ -1643,5 +1645,4 @@ nmAltView:  .asciz "appAltitudeLowerView"
     .global spcPanel, spcData
 spcPanel:   .word 0, nmSpc, 0x77, spcData
 spcData:    .word 8, 0, 120 << 8, SPC_V   @ the renderer stores the field value at +12: RAM only
-nmSpc:      .asciz "appLongPressClearPanel"
     .align  2

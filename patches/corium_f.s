@@ -6,7 +6,7 @@
 
 @ ---- RAM: upper SRAM above the logs (zeroed at every start by boot_f) ----
     .equ NX_RAM,      0x2001D900
-    .equ NX_SIZE,     0x100
+    .equ NX_SIZE,     0x340
     .equ PIN_TAB,     NX_RAM+0        @ 10 x {u8 digits 0..8, u8 bcd[4]}
     .equ PIN_ED,      NX_RAM+52       @ u8[8] digits of the editor
     .equ PIN_LEN,     NX_RAM+60       @ u8 digits entered
@@ -20,7 +20,7 @@
     .equ TL_VAL,      NX_RAM+74       @ u8 TL_U: 0 none, 1 steady, 2 the watch is turning (no offset fit)
     .equ TL_N,        NX_RAM+75       @ u8 samples in the z offset fit
     .equ TL_U,        NX_RAM+76       @ s16[3] up vector * 16384 (x 3 o'clock, y 12 o'clock, z out of the dial)
-    .equ TL_ZOK,      NX_RAM+82       @ u16 1 = TL_OZ known        } saved together (EE_TILTZ)
+    .equ TL_ZOK,      NX_RAM+82       @ u16 TL_OZ: 0 unknown, 1 good, 2 rough        } saved together (EE_TILTZ)
     .equ TL_OZ,       NX_RAM+84       @ s16 magnetometer z offset, 0.1 uT }
     .equ TL_ZSAV,     NX_RAM+86       @ s16 the saved one
     .equ TL_G,        NX_RAM+88       @ u32 running length of the acceleration
@@ -43,6 +43,34 @@
     .equ PIN_N,       10
     .equ PIN_DIG,     8
     .equ PIN_SAVE,    10
+
+@ Runs instead of the factory SystemInit call in the reset code, before anything can draw or tick: the RAM keeps
+@ whatever the bootloader or a crash left there and the face is opened before the boot_* functions run.
+    .equ FR_SIZE,     672             @ FREE_RAM block (ends with LB_NODE at +663)
+
+    .thumb_func
+    .global early_init
+early_init:
+    push    {r4, lr}
+    ldr     r3, =SYS_INIT
+    blx     r3
+    movs    r0, #0
+    ldr     r3, =FREE_RAM
+    ldr     r1, =FR_SIZE
+1:  subs    r1, r1, #4
+    str     r0, [r3, r1]
+    bne     1b
+    ldr     r3, =NX_RAM
+    ldr     r1, =NX_SIZE + 4*VIEW_MAX @ with the view stack behind it
+2:  subs    r1, r1, #4
+    str     r0, [r3, r1]
+    bne     2b
+    ldr     r3, =KR              @ corium_k.c
+    ldr     r1, =KR_SIZE
+3:  subs    r1, r1, #4
+    str     r0, [r3, r1]
+    bne     3b
+    pop     {r4, pc}
 
     .thumb_func
     .global boot_f
@@ -129,6 +157,7 @@ nx_tick:
     ldrh    r0, [r4]
     cmp     r0, r5
     beq     1f
+    bl      mo_calc
     bl      su_sel
     b       11f
 12: bl      px_sel
@@ -209,7 +238,9 @@ dv_max_r:                        @ T_FN: "Max 12.3 m"
     .equ TL_OZMAX,  4000              @ 400 uT
     .equ TL_NMAX,   32
     .equ TL_TURN,   1700              @ about 6 degrees between two samples
-    .equ TL_WMIN,   6000              @ spread of up z (about 0.075) needed before the z offset is trusted
+    .equ TL_WMIN,   300               @ spread of up z (tilts of about 20 degrees) needed for a first, rough z offset
+    .equ TL_WFINE,  1500              @ about 30 degrees: a good one, it replaces the rough one
+    .equ TL_LEVEL,  16322             @ up z of 5 degrees
 
     .thumb_func
 tilt_tick:                       @ 1 s: accelerometer power follows the compass; a new z offset is saved when it stops
@@ -557,6 +588,27 @@ tilt_hook:                       @ replaces bl HEAD_CALC: r0 = x, r1 = y (raw), 
     .ltorg
 
     .thumb_func
+    .global tilt_acal
+tilt_acal:                       @ running auto calibration, replaces 'ldrb r0,[r4,#0x1a]; cmp r0,#0': r0 = its step. It takes the
+    ldrb    r0, [r4, #0x1a]      @ samples as a flat circle, so with Tilt 3D On it gets none (step 4) from a tilted or moving watch
+    ldr     r3, =TL_ON
+    ldrb    r1, [r3]
+    ldrb    r2, [r3, #TL_VAL-TL_ON]
+    tst     r1, r1
+    beq     8f
+    cmp     r2, #1
+    blo     8f                   @ no acceleration
+    bhi     7f
+    movs    r1, #TL_U+4-TL_ON
+    ldrsh   r1, [r3, r1]
+    ldr     r2, =TL_LEVEL
+    cmp     r1, r2
+    bge     8f
+7:  movs    r0, #4
+8:  cmp     r0, #0
+    bx      lr
+
+    .thumb_func
 tl_fit:                          @ r4, r5, r6 = field (z with the offset), r7 = up: vertical field = const + offset * up z
     push    {r4, r5, r6, lr}     @ -> running least squares fit of the offset
     movs    r0, #0
@@ -639,12 +691,12 @@ tl_fit:                          @ r4, r5, r6 = field (z with the offset), r7 = 
     str     r0, [r6, #TL_C-TL_MU]
     cmp     r7, #TL_NMAX/2
     blo     9f
-    ldr     r1, [r6, #TL_W-TL_MU]
+    ldr     r5, [r6, #TL_W-TL_MU]
     ldr     r2, =TL_WMIN
-    cmp     r1, r2
+    cmp     r5, r2
     blt     9f                   @ held flat all the time
     lsls    r0, r0, #6           @ slope = C * 2^10 / W
-    asrs    r1, r1, #4
+    asrs    r1, r5, #4
     bl      IDIV
     ldr     r1, =TL_OZMAX
     mov     r2, r0
@@ -653,15 +705,25 @@ tl_fit:                          @ r4, r5, r6 = field (z with the offset), r7 = 
     cmp     r2, r1
     bhi     9f
     ldr     r3, =TL_ZOK
-    ldrh    r1, [r3]
-    cmp     r1, #0
-    bne     5f
-    movs    r1, #1
-    strh    r1, [r3]
-    strh    r0, [r3, #2]
+    ldrh    r2, [r3]
+    cmp     r2, #0
+    bne     4f
     ldr     r1, =0x7f00          @ never saved
     strh    r1, [r3, #4]
+4:  ldr     r1, =TL_WFINE
+    cmp     r5, r1
+    blt     6f
+    cmp     r2, #1
+    beq     5f
+    movs    r1, #1               @ the first good one
+7:  strh    r1, [r3]
+    strh    r0, [r3, #2]
     b       9f
+6:  cmp     r2, #1
+    beq     9f                   @ small tilts do not spoil a good one
+    movs    r1, #2
+    cmp     r2, #0
+    beq     7b                   @ the first rough one
 5:  movs    r1, #2
     ldrsh   r1, [r3, r1]
     subs    r0, r0, r1
@@ -1097,7 +1159,7 @@ su_calc:                         @ once a minute: SU_AZ, SU_OK
     mov     r0, r5
     bl      cos14
     str     r0, [sp, #SF_CH]
-    ldr     r3, =SUN_LAT         @ s16 0.01 degree
+    ldr     r3, =LOC_SUN+2       @ s16 0.01 degree
     movs    r0, #0
     ldrsh   r0, [r3, r0]
     movs    r1, #25
@@ -1141,6 +1203,8 @@ su_calc:                         @ once a minute: SU_AZ, SU_OK
     ldr     r1, [sp, #SF_SL]
     bl      tl_mul
     adds    r4, r4, r0           @ sin of the height above the horizon
+    mov     r0, r4
+    bl      su_height
     movs    r0, #0
     ldr     r1, =-238            @ -0.83 degree, as sunrise is defined
     cmp     r4, r1
@@ -1189,6 +1253,7 @@ su_enter:
     ldr     r0, =0xffff
     strh    r0, [r3]
     bl      su_calc
+    bl      mo_calc
     bl      su_sel
     movs    r0, #2
     b       nx_open
@@ -1196,9 +1261,8 @@ su_enter:
     .thumb_func
 su_sel:
     push    {lr}
-    ldr     r3, =SU_OK
-    ldrb    r0, [r3]
-    movs    r1, #1
+    bl      sm_get
+    movs    r0, #1
     eors    r1, r0
     beq     1f
     movs    r1, #1
@@ -1238,12 +1302,9 @@ su_arc:                          @ r1 = start, r2 = length, r3 = op on the outer
 su_draw:                         @ from ring_draw_hook: north = 11 positions wide, E / S / W one position each
     push    {r4, r5, lr}
     bl      su_wipe
-    ldr     r3, =SU_OK
-    ldrb    r0, [r3]
-    cmp     r0, #1
+    bl      sm_get
+    cmp     r1, #1
     bne     9f
-    ldr     r3, =SU_AZ
-    ldrh    r0, [r3]
     movs    r1, #3
     adds    r0, r0, #1
     bl      divmod
@@ -1286,14 +1347,11 @@ su_draw:                         @ from ring_draw_hook: north = 11 positions wid
     .equ SU_NW, 11
 
     .thumb_func
-su_mid_r:                        @ T_FN: azimuth of the sun
+su_mid_r:                        @ T_FN: azimuth of the sun / moon
     push    {lr}
-    ldr     r3, =SU_OK
-    ldrb    r0, [r3]
-    cmp     r0, #1
+    bl      sm_get
+    cmp     r1, #1
     bne     1f
-    ldr     r3, =SU_AZ
-    ldrh    r0, [r3]
     movs    r1, #1
     bl      pnum
 1:  pop     {pc}
@@ -1301,25 +1359,52 @@ su_mid_r:                        @ T_FN: azimuth of the sun
     .thumb_func
 su_txt_r:                        @ T_FN: instead of the azimuth
     push    {lr}
-    ldr     r3, =SU_OK
-    ldrb    r1, [r3]
-    ldr     r0, =suDownStr
+    bl      sm_get
     cmp     r1, #1
     beq     2f
-    blo     1f
-    ldr     r0, =suNoStr
-1:  bl      ae_puts
+    bhi     1f
+    ldr     r0, =suDownStr
+    cmp     r3, #0
+    beq     3f
+    ldr     r0, =moDownStr
+    b       3f
+1:  ldr     r0, =suNoStr
+    cmp     r3, #0
+    beq     3f
+    ldr     r0, =bcNoStr
+3:  bl      ae_puts
 2:  pop     {pc}
 
     .thumb_func
-su_bot_r:                        @ T_FN: "12 to sun" / next sunrise
-    push    {lr}
-    ldr     r3, =SU_OK
-    ldrb    r1, [r3]
-    ldr     r0, =suHintStr
+su_bot_r:                        @ T_FN: "12 to sun" (down: next sunrise, moon: azimuth) and the height take turns
+    push    {r4, r5, r6, lr}
+    bl      sm_get
     cmp     r1, #1
+    bhi     9f
+    mov     r4, r0
+    mov     r5, r1
+    mov     r6, r3
+    push    {r2}
+    bl      ph2
+    pop     {r2}
+    cmp     r0, #0
     beq     1f
-    bhi     2f
+    mov     r4, r2
+    ldr     r0, =heightStr
+    bl      ae_puts
+    mov     r0, r4
+    bl      deg_txt
+    pop     {r4, r5, r6, pc}
+1:  cmp     r5, #0
+    beq     3f
+    ldr     r0, =suHintStr
+    cmp     r6, #0
+    beq     2f
+    ldr     r0, =moHintStr
+2:  bl      ae_puts
+9:  pop     {r4, r5, r6, pc}
+3:  cmp     r6, #0
+    bne     4f
     ldr     r0, =suRiseStr
     bl      ae_puts
     ldr     r3, =SR_HM
@@ -1327,9 +1412,15 @@ su_bot_r:                        @ T_FN: "12 to sun" / next sunrise
     ldrb    r1, [r3, #1]
     movs    r2, #0xff
     bl      mem_clock
-    pop     {pc}
-1:  bl      ae_puts
-2:  pop     {pc}
+    pop     {r4, r5, r6, pc}
+4:  ldr     r0, =azSpStr
+    bl      ae_puts
+    mov     r0, r4
+    movs    r1, #1
+    bl      pnum
+    movs    r0, #0x81
+    bl      putChar
+    pop     {r4, r5, r6, pc}
 
     .align  2
     .ltorg
@@ -1956,13 +2047,26 @@ o2Title:    .word 4, nmO2View, STR_O2, STY_LABEL_TOP
 
 @ ---- Sun Compass ----
     .global suView
-suView:     .word nmSuView, suCh, 4                 @ no automatic return
-    APPV su, nmSuView, su_enter, su_exit
+suView:     .word nmSuView, suCh, 5                 @ no automatic return
+suCh:
+    .word HND_PANEL, 0, PNL_FRAME
+    .word HND_PANEL, 0, suPanel
+    .word HND_KEYS,  0, suKeysRef
+    .word HND_PANEL, 0, PNL_ARROW_L
+    .word HND_PANEL, 0, PNL_ARROW_R
+suKeysRef:  .word suKeys, 6
+suKeys:
+    .word sm_open,   0x05
+    .word su_enter,  0x01
+    .word su_exit,   0x04
+    .word sm_next,   0x51
+    .word cal_back,  0x59
+    .word cal_top,   0x5c
 suPanel:    .word 2, nmSuView, suList, 4
 suList:     .word suTitle, suSel, suBot, suGraph
 suSel:      .word 3, nmSuView, suSelL, 2, NX_SELI, NX_KIND
 suSelL:     .word suMid, 0, suTxt, 1
-suTitle:    .word 4, nmSuView, STR_SUNC, STY_LABEL_TOP
+    TXTP suTitle, FLD_MINUTE, STY_TPL_TOP, T_FN, sm_top_r
     TXTP suMid, FIELD, STY_TPL_BIG_MID, T_FN, su_mid_r
     TXTP suTxt, FIELD, nxStyMid, T_FN, su_txt_r
     TXTP suBot, FIELD, STY_TPL_BOTTOM, T_FN, su_bot_r
@@ -2071,25 +2175,22 @@ peSelL:     .word peBig, 0, peSav, 1
 tiltStr:    .asciz "Tilt 3D"
 deleteStr:  .asciz "Delete"
 o2Str:      .asciz "Press O2"
-suncStr:    .asciz "Sun compass"
+suncStr:    .asciz "Sun & moon"
 pinMemStr:  .asciz "PIN memory"
 pinStr:     .asciz "PIN "
 pinCreateStr: .asciz "Create"
-pinSaveStr: .asciz "Save"
 pinDelStr:  .asciz "Delete?"
 dvDiveStr:  .asciz "Dive "
-dvMaxStr:   .asciz "Max "
 o2PctStr:   .asciz "%  "
 suDownStr:  .asciz "Sun is down"
 suNoStr:    .asciz "No sunrise"
 suHintStr:  .asciz "12 to sun"
+moHintStr:  .asciz "12 to moon"
 suRiseStr:  .asciz "Rise "
 nmt3View:   .asciz "appTilt3DSettingView"
 nmCmMenu:   .asciz "appCompassMemoryMenuView"
 nmCSlotView: .asciz "appCompassMemorySlotView"
 nmAzEdView: .asciz "appAzimuthEditView"
-nmDvTime:   .asciz "appDiveTimeRow"
-nmDvMax:    .asciz "appDiveMaxRow"
 nmO2View:   .asciz "appPressO2View"
 nmSuView:   .asciz "appSunCompassView"
 nmPinView:  .asciz "appPinMemoryView"

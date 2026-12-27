@@ -15,13 +15,15 @@ a broken image. See Patches.md.
 Needs the Arm GNU toolchain (arm-none-eabi-as/ld/objcopy/nm). Set
 ARM_TOOLCHAIN to its bin directory if it is not on PATH.
 """
-import argparse, binascii, hashlib, importlib.util, os, shutil, struct, subprocess, sys
+import argparse, binascii, bisect, hashlib, importlib.util, os, re, shutil, struct, subprocess, sys
 
 LOAD = 0x12000
 RESIDUE = 558161692            # crc32 of a sealed image (body + LE crc32 trailer)
 MAGIC = 0xDA11C10C
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEN = os.path.join(HERE, "gen")
+sys.path.insert(0, HERE)
+import kdata
 
 
 def tool(name):
@@ -53,6 +55,36 @@ def blenc(src, dst):
     j1 = (1 - i1) ^ s; j2 = (1 - i2) ^ s
     return struct.pack("<HH", 0xF000 | (s << 10) | ((off >> 11) & 0x3FF),
                        0xD000 | (j1 << 13) | (j2 << 11) | (off & 0x7FF))
+
+
+def check_pointers(img, src, cave, funcs):
+    """No word we write may point at code with an even address: blx / a callback there is a HardFault."""
+    out = subprocess.run([tool("nm"), "-n", "--special-syms", os.path.join(GEN, "corium.elf")],
+                         check=True, capture_output=True, text=True).stdout
+    marks = [(int(x[0], 16), x[2][:2]) for x in (l.split() for l in out.splitlines())
+             if len(x) == 3 and x[2][:2] in ("$t", "$d")]
+    code = [(a, marks[i + 1][0] if i + 1 < len(marks) else a) for i, (a, t) in enumerate(marks) if t == "$t"]
+    assert len(code) > 100, "no mapping symbols"
+    starts = [a for a, _ in code]
+    entry = {int(x[0], 16) for x in (l.split() for l in out.splitlines())
+             if len(x) == 3 and x[1] in "tT" and x[2][0] != "$"}
+    entry = {a for a in entry if any(b <= a < e for b, e in code)} | {v for v in funcs.values() if isinstance(v, int)}
+    syms = sorted((int(x[0], 16), x[2]) for x in (l.split() for l in out.splitlines())
+                  if len(x) == 3 and x[2][0] != "$")
+    tables = []                                        # packed numbers, no pointers: some of them can look like an address
+    for name in ("kWmm", "kCities"):
+        a0 = next(a for a, n in syms if n == name)
+        tables.append((a0, next(a for a, _ in syms if a > a0)))
+    bad = []
+    for o in range(0, len(img.b) - 3, 4):
+        va, w = LOAD + o, struct.unpack_from("<I", img.b, o)[0]
+        if (o + 4 <= len(src) and src[o:o + 4] == img.b[o:o + 4]) or w & 1:
+            continue
+        if va >= cave and any(a <= va < e for a, e in code[max(0, bisect.bisect_right(starts, va) - 1):][:1]):
+            continue                                   # an instruction, not data
+        if w in entry and not any(a <= va < e for a, e in tables):
+            bad.append("0x%X -> 0x%X" % (va, w))
+    assert not bad, "pointers to code without the Thumb bit: " + ", ".join(bad)
 
 
 class Image:
@@ -123,9 +155,103 @@ def alt_extend(orig, n_total):
 
 
 MENUS = (("TONES", "TONES_VIEW"), ("CMP", "CMP_VIEW"), ("GEN", "GEN_VIEW"), ("GENA", "GENA_VIEW"),
-         ("AB", "AB_VIEW"), ("REF", "REF_VIEW"), ("TOOLS", "TOOLS_VIEW"))
+         ("AB", "AB_VIEW"), ("REF", "REF_VIEW"), ("TOOLS", "TOOLS_VIEW"), ("STEP", "STEP_VIEW"))
 ALT_P_MAX = 20500                                            # 2050 hPa: the sensor word (hPa*4096, 24-bit signed) ends at 2048 hPa = std -6351 m
+VIEW_STACK_NEW, VIEW_MAX = 0x2001DC40, 10                    # view stack: upper SRAM behind NX_RAM (not cleared by boot_f), factory 7 views
+# factory menu items the folders pick by index (corium_j.s)
+FACTORY_ITEMS = {
+    "gen": ("About", "Update", "Time-date", "Sunrise", "Language", "Units", "Step", "Reset settings"),
+    "td": ("Time", "Dual time", "Date"), "disp": ("Light button", "Raise to wake", "Light color"),
+    "ab": ("Reference", "Storm alarm"), "cmp": ("Calibration", "Declination"),
+}
 ALT_MIN_M = -9999                                            # altitude display floor (stock -500 m)
+
+
+# Apps > Converter: quantity, units and their size in a common base unit (temperature: handled in the code)
+UNITS = [
+    ("Length", [("m", 1), ("ft", .3048), ("km", 1000), ("mi", 1609.344), ("NM", 1852), ("yd", .9144), ("in", .0254), ("cm", .01), ("mm", .001)]),
+    ("Mass", [("kg", 1), ("lb", .45359237), ("g", .001), ("oz", .028349523125), ("t", 1000), ("st", 6.35029318)]),
+    ("Temperat.", [("\x81C", None), ("\x81F", None), ("K", None)]),
+    ("Speed", [("km/h", 1 / 3.6), ("m/s", 1), ("kn", 1852 / 3600), ("mph", .44704), ("m/h", 1 / 3600), ("ft/m", .3048 / 60)]),
+    ("Pressure", [("hPa", 100), ("mmHg", 133.322387415), ("inHg", 3386.389), ("bar", 1e5), ("psi", 6894.757293168), ("atm", 101325), ("kPa", 1000), ("Pa", 1)]),
+    ("Volume", [("l", 1), ("gal", 3.785411784), ("ml", .001), ("floz", .0295735295625), ("cup", .2365882365), ("pt", .473176473), ("dl", .1), ("m3", 1000), ("ft3", 28.316846592)]),
+    ("Area", [("m2", 1), ("ft2", .09290304), ("ha", 1e4), ("ac", 4046.8564224), ("km2", 1e6), ("mi2", 2589988.110336), ("a", 100)]),
+    ("Energy", [("kJ", 1000), ("kcal", 4184), ("J", 1), ("Wh", 3600), ("kWh", 3.6e6), ("BTU", 1055.05585262)]),
+    ("Power", [("W", 1), ("hp", 745.6998715822702), ("kW", 1000), ("PS", 735.49875)]),
+    ("Force", [("N", 1), ("kgf", 9.80665), ("lbf", 4.4482216152605), ("kN", 1000)]),
+    ("Time", [("min", 60), ("h", 3600), ("s", 1), ("day", 86400), ("wk", 604800), ("yr", 31557600)]),
+    ("Angle", [("\x81", 1), ("mil", 360 / 6400), ("rad", 57.29577951308232), ("grad", .9), ("'", 1 / 60)]),
+]
+
+
+def factor(x):
+    """x = m * 10^e, m = 6 digits -> m | (e + 64) << 24"""
+    e = -40
+    while round(x / 10.0 ** e) > 999999:
+        e += 1
+    m = round(x / 10.0 ** e)
+    assert 100000 <= m <= 999999 and -64 < e < 64
+    return m | (e + 64) << 24
+
+
+def units_inc():
+    o, strs = ["    .equ CV_CATS, %d" % len(UNITS), "cvCats:"], []
+    for i, (name, us) in enumerate(UNITS):
+        o.append("    .word cvN%d, cvU%d, %s, %d" % (i, i, "0" if us[0][1] is None else "cvF%d" % i, len(us)))
+        strs.append('cvN%d: .asciz "%s"' % (i, name))
+    for i, (name, us) in enumerate(UNITS):
+        o.append("cvU%d: .word " % i + ", ".join("cvS%d_%d" % (i, k) for k in range(len(us))))
+        strs += ["cvS%d_%d: .byte %s, 0" % (i, k, ", ".join(str(ord(c)) for c in u)) for k, (u, _) in enumerate(us)]
+        if us[0][1] is not None:
+            o.append("cvF%d:" % i)
+            for _, a in us:
+                o.append("    .word " + ", ".join("0x%08X" % factor(a / b) for _, b in us))
+    return "@ generated by build_corium.py (UNITS), do not edit\n" + "\n".join(o + strs) + "\n    .align 2\n"
+
+
+MOON_LON = [(6.288774, 0, 0, 1, 0), (1.274027, 2, 0, -1, 0), (0.658314, 2, 0, 0, 0), (0.213618, 0, 0, 2, 0),
+            (-0.185116, 0, 1, 0, 0), (-0.114332, 0, 0, 0, 2), (0.058793, 2, 0, -2, 0), (0.057066, 2, -1, -1, 0),
+            (0.053322, 2, 0, 1, 0), (0.045758, 2, -1, 0, 0), (-0.040923, 0, 1, -1, 0), (-0.034720, 1, 0, 0, 0),
+            (-0.030383, 0, 1, 1, 0)]                          # Meeus: degrees, multiples of D, M, M', F
+MOON_LAT = [(5.128122, 0, 0, 0, 1), (0.280602, 0, 0, 1, 1), (0.277693, 0, 0, 1, -1), (0.173237, 2, 0, 0, -1),
+            (0.055413, 2, 0, -1, 1), (0.046271, 2, 0, -1, -1), (0.032573, 2, 0, 0, 1)]
+
+
+def polaris(year):
+    """mean right ascension and distance from the pole in degrees at the start of the year (precession, proper motion)"""
+    from math import radians as r, degrees as d, sin, cos, atan2, hypot
+    t = (year - 2000) / 100
+    ra = 37.95456067 + 0.04422 / 3600 / cos(r(89.26410897)) * (year - 2000)
+    de = 89.26410897 - 0.01175 / 3600 * (year - 2000)
+    z0 = (2306.2181 * t + 0.30188 * t * t + 0.017998 * t ** 3) / 3600
+    z = (2306.2181 * t + 1.09468 * t * t + 0.018203 * t ** 3) / 3600
+    th = (2004.3109 * t - 0.42665 * t * t - 0.041833 * t ** 3) / 3600
+    a = cos(r(de)) * sin(r(ra + z0))
+    b = cos(r(th)) * cos(r(de)) * cos(r(ra + z0)) - sin(r(th)) * sin(r(de))
+    return (d(atan2(a, b)) + z) % 360, d(hypot(a, b))
+
+
+def astro_inc():
+    """sky constants: angles in 2^-32 turns, time from 2000-01-01 0 h UTC (d = -0.5 against J2000.0)"""
+    turn = lambda x: round(x / 360 * 2 ** 32) & 0xFFFFFFFF
+
+    def lin(name, a0, rate):
+        return "%s .word 0x%08X, 0x%08X, 0x%08X" % (name, turn(a0 - rate / 2), turn(rate), round(rate / 360 * 2 ** 32 / 86400))
+
+    r0, _ = polaris(2027)
+    r1, _ = polaris(2037)
+    rate = (r1 - r0) / 3652.5
+    o = [lin("asGmst:", 280.46061837, 360.98564736629), lin("asMoonL:", 218.3164477, 13.17639648),
+         lin("asMoon:", 297.8501921, 12.19074912), lin("", 357.5291092, 0.98560028),
+         lin("", 134.9633964, 13.06499295), lin("", 93.2720950, 13.22935024),
+         lin("asPolRa:", r0 - rate * (27 * 365.25 - 0.5), rate),
+         "    .equ AS_POLP, %d" % round(polaris(2031)[1] * 100), "    .equ AS_CE, 15032", "    .equ AS_SE, 6516"]
+    for name, tab in (("Lon", MOON_LON), ("Lat", MOON_LAT)):
+        o.append("as%s:" % name)
+        for c, *m in tab:
+            o.append("    .word %d\n    .byte %s" % (round(c / 360 * 2 ** 32 / 16384), ", ".join(str(x & 255) for x in m)))
+        o.append("    .equ AS_N%s, %d" % (name.upper(), len(tab)))
+    return "@ generated by build_corium.py, do not edit\n    .align 2\n" + "\n".join(o) + "\n"
 
 
 def main():
@@ -194,6 +320,9 @@ def main():
     for key in ("GEN", "GENA"):
         tables["%s_items.bin" % key.lower()] = keep_
         menus[key] = menus[key][:2] + (len(keep_) // 12, menus[key][3])
+    for key, names in FACTORY_ITEMS.items():
+        t = tables[key + "_items.bin"]
+        assert tuple(img.cstr(img.u32(str_tab + 4 * struct.unpack_from("<I", t, k + 4)[0])) for k in range(0, len(t), 12)) == names, key + " items"
     # 3 alarms: the Alarm menu copies the Tones menu children (menu handler + frame, keys, arrows)
     tch = img.u32(S["TONES_VIEW"] + 4)
     assert img.u32(S["TONES_VIEW"] + 8) & 0xFF == 5 and img.u32(tch + 8) == S["TONES_VIEW"] - 12, "Tones menu children"
@@ -341,11 +470,34 @@ def main():
         assert img.raw(va, 4) == blenc(va, fn), "countdown end call @0x%X" % va
     assert img.u32(((S["BL_CD_TSTOP"] - 2 + 4) & ~3) + 4 * (img.u16(S["BL_CD_TSTOP"] - 2) & 0xFF)) == F["CD_TICK"] | 1, \
         "countdown timer id"
+    # 1.7.3: watch-face steps view (container, graph, keys), date select of the top band
+    stc = img.u32(D["VIEW_STEP"] + 4)
+    assert img.u32(D["VIEW_STEP"] + 8) == 3 and [img.u32(stc + 12 * k) for k in range(3)] == [D["HND_PANEL"], D["HND_PANEL"], D["HND_KEYS"]], "step view"
+    st_graph, st_keys = img.u32(stc + 20), img.u32(stc + 32)
+    dts_ = D["PNL_DATE_TOP"]
+    assert img.u32(dts_) == 3 and img.u32(dts_ + 12) == 2 and img.u32(dts_ + 20) == R["DATE_FMT"], "date select"
+    assert low_list and img.u32(low_list + 12) == D["VIEW_STEP"], "bottom row 3 = steps"
+    # text argument type 9 (weekday): {9, index ptr, halfword string table, count}; take the factory object whole
+    wd_arg = [o for o in range(LOAD, LOAD + len(img.b) - 16, 4) if img.u32(o) == 9 and img.u32(o + 4) == R["WEEKDAY"]]
+    assert len(wd_arg) == 1, "weekday object"
+    wd_arg = wd_arg[0]
+    assert img.u32(wd_arg + 12) == 7 and not img.u32(wd_arg + 8) & 1 and LOAD < img.u32(wd_arg + 8) < wd_arg, "weekday object"
     for k, v in tables.items():
         open(os.path.join(GEN, k), "wb").write(v)
 
     equ = dict(F); equ.update(D); equ.update(R); equ.update(I)
-    equ.update(STR_N=str_n, TYPES_N=types_n, TYPE0_RENDER=img.u32(types_tab) & ~1,
+    # reset code: ldr r0,=SystemInit ; blx r0 ; ldr r0,=cstartup ; bx r0
+    rst = img.u32(LOAD + 4) & ~1
+    assert [img.u16(rst + 2 * k) for k in range(4)] == [0x4801, 0x4780, 0x4801, 0x4700], "reset code"
+    sys_init = img.u32(rst + 8)
+    assert sys_init & 1 and LOAD < sys_init < rst, "SystemInit"
+    gi = struct.unpack("<24I", tables["gen_items.bin"])       # General: Sunrise and Language move into our folders
+    ci = struct.unpack("<6I", tables["cmp_items.bin"])
+    equ.update(SUNL_VIEW=gi[11], LANG_STR=gi[13], DECL_STR=ci[4], DECL_VIEW=ci[5], GET_STR=F["GET_STR"])
+    assert VIEW_STACK_NEW == 0x2001D900 + 0x340, "early_init clears NX_RAM and the view stack in one go"
+    equ.update(VIEW_STACK=VIEW_STACK_NEW, VIEW_MAX=VIEW_MAX)
+    equ.update(SYS_INIT=sys_init)
+    equ.update(WD_ARG=wd_arg, STR_N=str_n, TYPES_N=types_n, TYPE0_RENDER=img.u32(types_tab) & ~1,
                TD_N=td_n, TD_CURSOR=td_cur, DISP_N=ds_n, DISP_CURSOR=ds_cur, LOWER_N=low_n,
                TONES_N=menus["TONES"][2], TONES_CURSOR=menus["TONES"][3],
                CMP_N=menus["CMP"][2], CMP_CURSOR=menus["CMP"][3], HND_MENU=hnd_menu,
@@ -353,6 +505,8 @@ def main():
                GENA_N=menus["GENA"][2], GENA_CURSOR=menus["GENA"][3], TEST_N=test_n,
                AB_N=menus["AB"][2], AB_CURSOR=menus["AB"][3],
                REF_N=menus["REF"][2], REF_CURSOR=menus["REF"][3],
+               STEP_N=menus["STEP"][2], STEP_CURSOR=menus["STEP"][3], TYPE9_RENDER=img.u32(types_tab + 36) & ~1,
+               PNL_STEP_GRAPH=st_graph, STEP_KEYS=st_keys,
                TOOLS_N=menus["TOOLS"][2], TOOLS_CURSOR=menus["TOOLS"][3],
                BLOW_NAME=img.u32(bl_p + 4), BLOW_DATA=img.u32(bl_p + 12), DT_ARGS=img.u32(dt_o + 4),
                TREND_NAME=img.u32(tp + 4), TREND_LIST=img.u32(tp + 8),
@@ -365,12 +519,26 @@ def main():
                FLD_DATE=img.u32(img.u32(img.u32(D["PNL_DATE_TOP"] + 8)) + 8), CD_UP_ICON=img.u32(cul + 4), CD_UP_ARROW=img.u32(cul + 8), CD_K_UP=ck[0x41] & ~1, CD_K_BACK=ck[0x59] & ~1,
                CD_KEYS_N=len(ckeep) // 8,
                SW_KEYS_N=len(keep) // 8)
+    names = {}                                                  # one name = one address: the maps are merged for the sources
+    for k, v in re.findall(r'^    "(\w+)":\s*(0x[0-9A-Fa-f]+|\d+)\s*,', open(os.path.join(HERE, "port_%s.py" % a.port), encoding="utf8").read(), re.M):
+        assert names.setdefault(k, int(v, 0)) == int(v, 0), "port name %s has two values" % k
     with open(os.path.join(GEN, "port.inc"), "w") as f:
         f.write("@ generated by build_corium.py from port_%s.py, do not edit\n" % a.port)
         for k, v in equ.items():
             if isinstance(v, list):
                 continue
             f.write("    .equ %-16s 0x%X\n" % (k + ",", v))
+    with open(os.path.join(GEN, "units.inc"), "w") as f:
+        f.write(units_inc())
+    with open(os.path.join(GEN, "astro.inc"), "w") as f:
+        f.write(astro_inc())
+    assert img.u32(S["FONT0_PTR"]) == S["FONT0"], "font 0"
+    kdata.write(GEN, img.raw(S["FONT0"], (0x98 - 0x21) * 5), 0x21, 5)
+    with open(os.path.join(GEN, "kport.h"), "w") as f:
+        f.write("/* generated by build_corium.py, do not edit */\n")
+        for k, v in list(equ.items()) + [("KR", 0x2001DC80), ("KR_SIZE", 0x100), ("GE_SUN", 27), ("LROW_N", 20)]:
+            if not isinstance(v, list):
+                f.write("#define A_%s 0x%Xu\n" % (k, v))
     with open(os.path.join(GEN, "version.inc"), "w") as f:
         f.write('    .asciz "%s"\n' % a.version_text.replace('"', ''))
 
@@ -382,20 +550,53 @@ def main():
     obj, elf, binf = (os.path.join(GEN, "corium" + e) for e in (".o", ".elf", ".bin"))
     subprocess.check_call([tool("as"), "-mcpu=cortex-m0plus", "-mthumb", "-I", HERE,
                            "-o", obj, os.path.join(HERE, "corium.s")], cwd=HERE)
-    subprocess.check_call([tool("ld"), "-e", "cave", "-Ttext=0x%X" % cave, "-o", elf, obj])
+    kobj, kdat, czs, czo = (os.path.join(GEN, x) for x in ("corium_k.o", "kdata.o", "corium_cz.s", "corium_cz.o"))
+    cc = [tool("gcc"), "-c", "-Os", "-mcpu=cortex-m0plus", "-mthumb", "-ffreestanding", "-std=gnu11", "-Wall", "-Wextra",
+          "-Werror", "-fno-common", "-fno-tree-loop-distribute-patterns", "-I", HERE]
+    subprocess.check_call(cc + ["-o", kobj, os.path.join(HERE, "corium_k.c")])
+    subprocess.check_call(cc + ["-o", kdat, os.path.join(GEN, "kdata.c")])
+    for o in (kobj, kdat):
+        for l in subprocess.check_output([tool("size"), "-A", o], text=True).splitlines():
+            p = l.split()
+            assert not (len(p) == 3 and p[0].split(".")[1:2] in (["data"], ["bss"]) and p[1] != "0"), "%s: %s" % (o, l)
+    libgcc = subprocess.check_output([tool("gcc"), "-mcpu=cortex-m0plus", "-mthumb", "-print-libgcc-file-name"], text=True).strip()
+    lds = os.path.join(GEN, "corium.ld")
+    with open(lds, "w") as f:
+        f.write("SECTIONS { .text 0x%X : { *corium.o(.text) *corium_k.o(.text*) *(.text*) *(.rodata*) . = ALIGN(4); *corium_cz.o(.cz) } "
+                "/DISCARD/ : { *(.ARM*) *(.comment) *(.eh_frame*) } }\n" % cave)
+
+    def link(entries):
+        """entries: [(address of the English text, Czech bytes)]"""
+        kdata.write_cz(czs, entries)
+        subprocess.check_call([tool("as"), "-mcpu=cortex-m0plus", "-mthumb", "-o", czo, czs])
+        subprocess.check_call([tool("ld"), "-e", "cave", "-T", lds, "-o", elf, obj, kobj, kdat, czo, libgcc])
+        sy = {}
+        for l in subprocess.check_output([tool("nm"), elf], text=True).splitlines():
+            p = l.split()
+            if len(p) == 3:
+                sy[p[2]] = int(p[0], 16)
+        subprocess.check_call([tool("objcopy"), "-O", "binary", elf, binf])
+        return sy
+
+    s1 = link([])                                            # addresses of our texts; the Czech ones are the last thing in the cave
+    whole = Image(bytes(img.b[:cave - LOAD]) + open(binf, "rb").read())
+    ent, missing = kdata.cz_entries(whole.b, LOAD, [whole.u32(s1["strtab"] + 4 * k) for k in range((s1["strtabEnd"] - s1["strtab"]) // 4)], s1,
+                                   whole.raw(s1["kFont"], (0x98 + len(kdata.CZ) - 0x21) * 5))
+    s2 = link(ent)
+    assert all(s2[k] == v for k, v in s1.items() if v < s1["czBank"]), "texts moved"
+    if missing:
+        open(os.path.join(GEN, "cz_missing.txt"), "w", encoding="latin1").write("\n".join(missing))
+        print("no Czech text: %d, see gen/cz_missing.txt" % len(missing))
     subprocess.check_call([tool("objcopy"), "-O", "binary", elf, binf])
     # Cortex-M0+ faults on unaligned words (the emulator does not): every pointer in the cave must be 4-aligned
     for l in subprocess.check_output([tool("objdump"), "-r", obj], text=True).splitlines():
         p = l.split()
         if len(p) == 3 and p[1] == "R_ARM_ABS32":
             assert int(p[0], 16) % 4 == 0, "unaligned word at cave+0x%s (%s)" % (p[0], p[2])
-    sym = {}
-    for l in subprocess.check_output([tool("nm"), elf], text=True).splitlines():
-        p = l.split()
-        if len(p) == 3:
-            sym[p[2]] = int(p[0], 16)
+    sym = s2
     assert sym["cave"] == cave
     img.b += open(binf, "rb").read()
+    assert LOAD + len(img.b) + 4 <= 0x7DC00, "0x%X: over the factory data at 0x7DC00" % (LOAD + len(img.b))
 
     # ---- patch sites ----
     img.put(S["REC1"], sym["cave"] | 1, F["MODE_FWD"] | 1, "mode Rec1 (UP -> Tools)")
@@ -422,6 +623,7 @@ def main():
     for va in S["LOWER_N_IMMS"]:
         insn = img.u16(va)
         img.put16(va, insn + low_add, insn, "bottom-row count")
+    img.put(rst + 8, sym["early_init"] | 1, sys_init, "reset code: clear the Corium RAM first")
     img.putbl(S["BL_LOAD"], sym["load_hook"], F["PERS_LOAD"], "settings load hook")
     img.putbl(S["BL_TICK"], sym["tick_hook"], F["SEC_TICK"], "RTC tick hook")
     img.putbl(S["BL_CONTRAST"], sym["contrast_hook"], F["CONTRAST_APPLY"], "contrast load hook")
@@ -453,7 +655,7 @@ def main():
     img.putbl(S["BL_STORM_OPEN"], sym["stm_open"], F["STORM_OPEN"], "storm alarm screen stays until confirmed")
     img.putraw(S["STORM_CMP"], blenc(S["STORM_CMP"], sym["storm_cmp"]), bytes.fromhex("401a2828"), "storm alarm threshold")
     img.putraw(S["IRQ_PWM_PRIO"], struct.pack("<H", 0x2100), struct.pack("<HH", 0x2102, 0x200D), "backlight PWM IRQ priority 2 -> 0")
-    img.putbl(S["BL_IOSC_CAL"], sym["tone_cal_hook"], F["IOSC_CAL"], "no clock calibration per note while the PWM runs")
+    img.putbl(S["BL_IOSC_CAL"], sym["tone_cal_hook"], F["IOSC_CAL"], "no clock calibration per note")
     img.putbl(S["BL_IOSC_OFF"], sym["iosc_off_hook"], F["IOSC_OFF"], "CLK_OFF(0) keep IOSC while PWM runs")
     for va in S["BL_FAST_OFF"]:
         img.putbl(va, sym["fast_off_hook"], F["FAST_OFF"], "FAST_OFF keep IOSC while PWM runs")
@@ -525,6 +727,15 @@ def main():
         items, cnt = menus[key][:2]
         img.put(S[view] - 12, sym["%s_items" % key.lower()], items, "%s items" % key)
         img.put(S[view] - 8, sym["%s_count" % key.lower()], cnt, "%s count" % key)
+    # View stack: 7 -> VIEW_MAX places, the folders of Settings need one more level
+    refs = [LOAD + o for o in range(0, body_end - LOAD - 3, 4) if struct.unpack_from("<I", img.b, o)[0] in range(R["VIEW_STACK"], R["VIEW_STACK"] + 28)]
+    assert refs == S["VS_LITS"], "view stack literals: %s" % [hex(x) for x in refs]
+    lim = img.u32(S["VS_MAX_LITS"][0])
+    refs = [LOAD + o for o in range(0, body_end - LOAD - 3, 4) if struct.unpack_from("<I", img.b, o)[0] == lim]
+    assert refs == S["VS_MAX_LITS"], "view stack limit literals: %s" % [hex(x) for x in refs]
+    for va in S["VS_LITS"]:
+        img.put(va, VIEW_STACK_NEW, R["VIEW_STACK"], "view stack")
+    img.putraw(lim, bytes([VIEW_MAX]), bytes([7]), "view stack limit")
     # Alerts off: storm alarm, reference reminder and step goal are not played (alarm clock always is)
     img.putbl(S["BL_ALERT_PLAY"], sym["alert_play_hook"], F["SND_PLAY"], "alert sound hook")
     # App light: backlight timer runs light_tick (half rate for timeouts > 255 s)
@@ -566,6 +777,9 @@ def main():
     img.putbl(S["BL_RESET_YES"], sym["rst_hook"], F["REPLACE_VIEW"], "reset settings")
     img.putbl(S["BL_SNZ_OPEN"], sym["snz_open"], F["OPEN_VIEW"], "snooze view open")
     # Alarm light: AL_SHOW lights up only when Alarm light is On
+    for va in S["BL_COLOR"]:
+        img.putbl(va, sym["st_col"], F["COLOR_APPLY"], "backlight colour")
+    img.putbl(S["BL_RTW_LIGHT"], sym["st_light"], F["LIGHT_ON_TMR"], "raise to wake light")
     img.putbl(S["BL_AL_LIGHT"], sym["al_light"], F["LIGHT_ON"], "alarm light")
     # Fade: light updates go through light_upd, the PWM interrupt ramps the duty
     for va in S["BL_LIGHT_UPD"]:
@@ -585,7 +799,8 @@ def main():
     for va in S["BL_STATUS_BATT"]:
         img.putbl(va, sym["batt_status_draw"], F["PANEL_SET"], "menu status battery: blink-aware draw")
     # North: Magnetic drops the declination from the heading
-    img.putraw(S["DECL_SIGN"], blenc(S["DECL_SIGN"], sym["decl_sign"]), bytes.fromhex("0f203056"), "declination sign")
+    assert img.raw(S["DECL_SIGN"] + 4, 4) == bytes.fromhex("318a4843"), "declination product"
+    img.putraw(S["DECL_SIGN"], blenc(S["DECL_SIGN"], sym["decl_sign"]) + bytes.fromhex("c046c046"), bytes.fromhex("0f203056318a4843"), "declination")
     # 1.2.2: battery Only low / critical, About > Battery, dual time "D", Indicator selects
     img.put(e_b + 4, sym["batt_get_board"] | 1, img.u32(e_b + 4), "battery board getter")
     img.put(e_v + 4, sym["batt_get_seg"] | 1, img.u32(e_v + 4), "battery level getter")
@@ -601,6 +816,7 @@ def main():
     img.put(dt_d + 4, sym["dtObj"], dt_o, "dual time template")
     img.put(S["UP_ICON_PNL"] + 8, sym["upIconL"], S["UP_ICON_LIST"], "watch-face icon at UP: no icon draws the date again, + log")
     img.put(S["UP_ICON_PNL"] + 12, 7, 5, "watch-face icon at UP: count")
+    img.putbl(S["BL_TIME_SYNC"], sym["sync_hook"], F["TIME_SYNC"], "clock from the phone")
     img.putbl(S["BL_LROW_INIT"], sym["lrow_init"], F["LROW_OBJ_INIT"], "bottom row on the watch face: open log")
     img.putraw(S["LROW_ICON_CLR"], blenc(S["LROW_ICON_CLR"], sym["lrow_icon_hook"]), bytes.fromhex("20770221"), "bottom row: icon of the log")
     for va in S["BL_LROW_NEXT"]:
@@ -632,11 +848,12 @@ def main():
     img.putraw(sym["rootChildren"], img.raw(rch, 48), bytes(48), "appRootView stock children copy")
     img.put(rv + 4, sym["rootChildren"], rch, "appRootView children -> rootChildren")
     img.put(rv + 8, 5, 4, "appRootView child count 4 -> 5")
-    # Dual time On -> Continent / City / Custom browser
-    img.put(S["DT_SET_LIT"], sym["dtLocView"], D["VIEW_DT_SET"], "Dual time On -> dtLocView")
-    img.putbl(S["BL_CD_TSTOP"], sym["cd_tstop_hook"], F["TIMER_STOP"], "countdown end: timer stop")
-    img.putbl(S["BL_CD_STOP"], sym["cd_stop_hook"], F["CD_STOP"], "countdown end: stop")
-    img.putbl(S["BL_CD_RELOAD"], sym["cd_reload_hook"], F["CD_RELOAD"], "countdown end: reload")
+    # Dual time On -> Custom / UTC / Home city / region, country, city
+    img.put(S["DT_SET_LIT"], sym["pkDView"], D["VIEW_DT_SET"], "Dual time On -> picker")
+    cz = S["BL_CD_TSTOP"]                                       # cd_zero returns to cz + 12 (AL_RING_BUSY .. BEEP) or behind it
+    assert S["BL_CD_STOP"] == cz + 4 and S["BL_CD_RELOAD"] == cz + 8, "countdown end calls"
+    assert img.raw(cz + 12, 4) == blenc(cz + 12, F["AL_RING_BUSY"]) and img.raw(cz + 30, 4) == blenc(cz + 30, F["BEEP"]), "countdown end beeps"
+    img.putbl(cz, sym["cd_zero"], F["TIMER_STOP"], "countdown end")
     # Baro mode: big graph in the middle, pressure in the bottom row; Reference > Pressure QNH / Real
     img.putbl(S["BL_BG_SHIFT"], sym["bg_shift_hook"], F["BG_SHIFT"], "baro log shift")
     img.putbl(S["BL_BG_ADJ"], sym["bg_adj_hook"], F["BG_ADJ"], "baro log reference shift")
@@ -650,15 +867,17 @@ def main():
     assert img.u32(0x442DC + 8) == D["AT_STOCK"] and img.cstr(D["AT_STOCK"]).startswith("002244"), "alarm melody"
     # Log recorder rows of the ALTI / BARO / DIVE modes (Core 1)
     for obj, lst, n, add, bl, hook, fn in zip(("ALTI_ROWS", "BARO_ROWS", "DIVE_ROWS"), ("altiRows", "baroRows", "diveRows"),
-                                              (5, 5, 3), (4, 4, 3), S["BL_ROWS_INIT"],
+                                              (5, 5, 3), (5, 5, 3), S["BL_ROWS_INIT"],
                                               ("alti_rows_init", "baro_rows_init", "dive_rows_init"),
                                               ("ALTI_SEL_INIT", "BARO_SEL_INIT", "DIVE_SEL_INIT")):
         img.put(D[obj], sym[lst], img.u32(D[obj]), "%s list" % obj)
         img.put(D[obj] + 4, n + add, n, "%s count" % obj)
         img.putbl(bl, sym[hook], F[fn], "%s cycler" % obj)
     # Compass > Tilt 3D: heading from (x, y) and the start of a measurement
+    img.putbl(0x2E054, sym["k_brg_wake"], F["CS_CALASK"], "compass woken with a locked azimuth")
     img.putbl(S["BL_HEAD_CALC"], sym["tilt_hook"], F["HEAD_CALC"], "heading")
     img.putbl(S["BL_MAG_START"], sym["tilt_pre"], F["MAG_START"], "compass measurement")
+    img.putraw(S["MAG_ACAL"], blenc(S["MAG_ACAL"], sym["tilt_acal"]), struct.pack("<HH", 0x7EA0, 0x2800), "running auto calibration")
     # Depth: max depth keeps counting below 12.1 m
     img.put16(S["DEPTH_MAX_BLT"], 0xE002, 0xDB02, "max depth cap")
 
@@ -667,6 +886,70 @@ def main():
         n = img.u32(va + 8)
         assert n >> 8 == 0x1E and img.cstr(img.u32(va)).startswith("appAbout"), "About view 0x%X" % va
         img.put(va + 8, n & 0xFF, n, "About view timeout")
+
+    # 1.7.3: steps row with the distance, top line, metronome interrupt
+    img.put(sym["lowerList"] + 12, sym["sfView"], D["VIEW_STEP"], "bottom row: steps view")
+    for va in S["STEP_VIEW_LITS"]:
+        img.put(va, sym["sfView"], D["VIEW_STEP"], "steps view literal (top band overridden)")
+    img.put(dts_ + 8, sym["tpList"], img.u32(dts_ + 8), "date select -> Top line")
+    img.put(dts_ + 20, sym["TL_V"], R["DATE_FMT"], "date select value -> narrow / full")
+    img.put(S["RTC_VEC"], sym["rtc_isr"] | 1, F["RTC_ISR"] | 1, "RTC interrupt vector")
+
+    # 1.7.3: Stealth, Compass > Steps to go
+    img.putbl(S["BL_SND_BZ"], sym["st_bz"], F["BZ_START"], "sound player: buzzer start")
+    img.put(sym["lockKeys"], sym["st_lock"] | 1, F["LOCK_TOGGLE"] | 1, "lock key -> st_lock")
+    cr = S["COMP_ROWS"]
+    assert img.u32(cr + 4) == 6 and img.u32(cr + 8) == R["COMP_ROW"], "COMP rows"
+    img.putraw(sym["cgList"], img.raw(img.u32(cr), 24), bytes(24), "COMP rows copy")
+    img.put(cr, sym["cgList"], img.u32(cr), "COMP rows list")
+    img.put(cr + 4, 7, 6, "COMP rows count")
+    img.put16(S["COMP_ROWS_N"], 0x2207, 0x2206, "COMP rows cycler count")
+    assert img.raw((img.u32(S["COMP_ROWS_HIDE"]) & ~1), 4) == bytes.fromhex("00207047"), "COMP rows filter"
+    img.put(S["COMP_ROWS_HIDE"], sym["k_go_hide"] | 1, img.u32(S["COMP_ROWS_HIDE"]), "COMP rows filter")
+
+    cr = S["COMPS_ROWS"]
+    assert img.u32(cr + 4) == 5 and img.u32(cr + 8) == R["COMP_ROW_S"], "COMP rows asleep"
+    img.putraw(sym["csList"], img.raw(img.u32(cr), 20), bytes(20), "COMP rows asleep copy")
+    img.put(cr, sym["csList"], img.u32(cr), "COMP rows asleep list")
+    img.put(cr + 4, 6, 5, "COMP rows asleep count")
+    for va in S["BL_CS_ROWS"]:
+        img.putbl(va, sym["cs_rows_hook"], F["CS_ROWS_INIT"], "COMP rows asleep cycler")
+
+    # 2.0.1: sunrise location, texts, font, locked azimuth
+    img.putraw(S["SUN_LOC_LD"], blenc(S["SUN_LOC_LD"], sym["hk_sun_loc"]), img.raw(S["SUN_LOC_LD"], 4), "sunrise location")
+    img.putraw(S["SUN_DST_LD"], blenc(S["SUN_DST_LD"], sym["hk_sun_dst"]), img.raw(S["SUN_DST_LD"], 4), "sunrise location, summer time")
+    for va in S["BL_SUN_HM"]:
+        img.putbl(va, sym["hk_sun_hm"], F["SUN_HM"], "sunrise and sunset within the day")
+    for va in S["BL_GET_STR"]:
+        img.putbl(va, sym["hk_str"], F["GET_STR"], "Czech texts")
+    img.put16(S["STOCK_LANG"], 0x2500, 0x7805, "stock language: always English, the Language setting is ours")
+    img.put(S["LANG_GET"], sym["hk_str"] | 1, F["GET_STR"] | 1, "Czech texts, by language")
+    bv, bch = D["VIEW_BEARING"], img.u32(D["VIEW_BEARING"] + 4)
+    assert img.cstr(img.u32(bv)) == "appCompassBearingView" and img.u32(bv + 8) == 9, "bearing view"
+    img.putraw(sym["brgCh"], img.raw(bch, 108), bytes(108), "bearing view children")
+    for k in range(9):
+        va = sym["brgCh"] + 12 * k + 8
+        if img.u32(va) == S["BRG_KEYS"]:
+            kt = img.u32(S["BRG_KEYS"])
+            assert img.u32(S["BRG_KEYS"] + 4) == 5 and [img.u32(kt + 8 * j + 4) for j in range(5)] == [0x41, 0x49, 0x59, 0x5C, 0x51], "bearing keys"
+            assert img.u32(kt) == F["BRG_UP"] | 1 and img.u32(kt + 8) == F["BRG_DOWN"] | 1, "bearing keys"
+            img.putraw(sym["brgKeysS"], img.raw(kt + 16, 24), bytes(24), "bearing keys")
+            img.put(va, sym["brgKeysRef"], S["BRG_KEYS"], "bearing keys")
+        elif img.u32(va) == S["BRG_CONT"]:
+            bl = img.u32(S["BRG_CONT"] + 8)
+            assert img.u32(S["BRG_CONT"] + 12) == 6, "bearing bottom"
+            img.putraw(sym["brgL"], img.raw(bl, 12), bytes(12), "bearing bottom")
+            img.putraw(sym["brgLockL"], img.raw(bl + 12, 12), bytes(12), "bearing bottom")
+            img.put(va, sym["brgCont"], S["BRG_CONT"], "bearing bottom")
+    img.put(S["BRG_CONT_LIT"], sym["brgCont"], S["BRG_CONT"], "bearing bottom, enter event")
+    img.put(bv + 4, sym["brgCh"], bch, "bearing view children")
+    img.put(bv + 8, 10, 9, "bearing view children")
+    img.put(S["FONT0_PTR"], sym["kFont"], S["FONT0"], "font with the Czech letters")
+
+    check_pointers(img, src, cave, F)
+
+    for va in S["BL_BLIT"]:
+        img.putbl(va, sym["k_blit"], F["BLIT"], "faster drawing")
 
     # ---- seal ----
     d = img.b + b"\0\0\0\0"

@@ -9,7 +9,7 @@
     .equ PRS_IDX,    TEMP_IDX+3       @ bottom-row index of the sea-level pressure view
     .equ ALT_IDX,    TEMP_IDX+4       @ bottom-row index of the live altitude view
     .equ LOG_IDX,    TEMP_IDX+5       @ bottom-row index of the log view (hidden without an open log)
-    .equ LROW_N,     TEMP_IDX+6       @ bottom-row views (stock + battery, date, Zulu, temperature, graph, alarm, pressure, altitude, log)
+    .equ LROW_N,     TEMP_IDX+10      @ bottom-row views (stock + battery, date, Zulu, temperature, graph, alarm, pressure, altitude, log, Var. line, date, Days until, name day)
     .equ REF_NONE,   0x8000           @ empty Save ref slot
     .equ REF_MIN,    -500             @ altitude range of the stock reference editor
     .equ REF_MAX,    9000
@@ -59,6 +59,8 @@ al_title:                        @ T_FN: the alarm that rings ("Alarm N" / "Nap 
     ldrb    r0, [r3]
     cmp     r0, #NAP_FIRE
     beq     8f
+    cmp     r0, #NAP_FIRE+1
+    beq     7f
     cmp     r0, #3
     bhs     9f
     ldr     r0, =alarmSp
@@ -68,8 +70,10 @@ al_title:                        @ T_FN: the alarm that rings ("Alarm N" / "Nap 
     adds    r0, r0, #'1'
     bl      putChar
 9:  pop     {r4, pc}
+7:  ldr     r0, =srAlStr
+    b       1f
 8:  ldr     r0, =napStr
-    bl      ae_puts
+1:  bl      ae_puts
     pop     {r4, pc}
 
     .align  2
@@ -77,63 +81,9 @@ al_title:                        @ T_FN: the alarm that rings ("Alarm N" / "Nap 
 
 @ ---- Tools > Alarm > Nap Alarm: rings once, 15..180 min after it is started ----
 
-    .equ NAP_FIRE, 4                 @ AL_FIRE value of the Nap alarm (0..2 alarms, 3 = Zulu editor slot)
+    .equ NAP_FIRE, 4                 @ AL_FIRE values: 0..2 alarms, 3 = Zulu editor slot, 4 Nap alarm, 5 Sunrise al. (corium_k.c)
     .equ NAP_N,    8
 
-    .thumb_func
-    .global nap_tick
-nap_tick:                        @ 1 s (main context): ring at the target time, clear the "rang" state when idle
-    push    {r4, lr}
-    ldr     r4, =NAP_ON
-    ldrb    r0, [r4]
-    cmp     r0, #2
-    beq     5f
-    cmp     r0, #1
-    bne     9f
-    ldr     r3, =TIME
-    ldrb    r0, [r3, #4]
-    ldr     r1, =NAP_H
-    ldrb    r1, [r1]
-    cmp     r0, r1
-    bne     9f
-    ldrb    r0, [r3, #5]
-    ldr     r1, =NAP_M
-    ldrb    r1, [r1]
-    cmp     r0, r1
-    bne     9f
-    ldrb    r0, [r3, #6]
-    ldr     r1, =NAP_S
-    ldrb    r1, [r1]
-    cmp     r0, r1
-    blo     9f
-    movs    r0, #2               @ rang: stays "on" (bell) until the ring / snooze ends
-    strb    r0, [r4]
-    ldr     r3, =AL_FIRE
-    movs    r0, #NAP_FIRE
-    strb    r0, [r3]
-    ldr     r3, =AL_HM           @ the alert screen shows the ring time
-    ldr     r1, =NAP_H
-    ldrb    r0, [r1]
-    strb    r0, [r3]
-    ldr     r1, =NAP_M
-    ldrb    r0, [r1]
-    strb    r0, [r3, #1]
-    bl      alRingBusy           @ as al_minute / stock AL_CHECK
-    cmp     r0, #0
-    beq     3f
-    bl      alRingEnd
-3:  bl      alRingStart
-    pop     {r4, pc}
-5:  ldr     r3, =SNZ_IDLE        @ 1 again after dismiss / end of snoozing -> Nap alarm off
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    beq     9f
-    movs    r0, #0
-    strb    r0, [r4]
-    bl      al_sync
-9:  pop     {r4, pc}
-
-    .thumb_func
 nap_redraw:
     push    {r4, lr}
     movs    r0, #FIELD
@@ -227,17 +177,20 @@ nap_next:
     movs    r0, #0
     strb    r0, [r3]
     b       8f
-5:  ldr     r3, =NAP_TIDX        @ start: ring time = now + duration
+5:  ldr     r3, =NAP_TIDX        @ start: count the duration down
     ldrb    r0, [r3]
     ldr     r3, =NAP_IDX
     strb    r0, [r3]
-    bl      nap_target           @ r0 = h, r1 = m, r2 = s
-    ldr     r3, =NAP_H
-    strb    r0, [r3]
-    ldr     r3, =NAP_M
-    strb    r1, [r3]
-    ldr     r3, =NAP_S
-    strb    r2, [r3]
+    lsls    r0, r0, #1
+    ldr     r3, =napTab
+    ldrh    r0, [r3, r0]
+    movs    r1, #60
+    muls    r0, r1
+    ldr     r3, =NAP_REM
+    strh    r0, [r3]
+    ldr     r2, =TIME
+    ldrb    r0, [r2, #6]
+    strb    r0, [r3, #NAP_S-NAP_REM]
     ldr     r3, =NAP_ON
     movs    r0, #1
     strb    r0, [r3]
@@ -251,30 +204,6 @@ nap_next:
     bl      goBack
 9:  movs    r0, #1
     pop     {r4, r5, r6, pc}
-
-    .thumb_func
-nap_target:                      @ now + napTab[NAP_TIDX] min -> r0 = h, r1 = m, r2 = s
-    push    {r4, r5, lr}
-    ldr     r3, =NAP_TIDX
-    ldrb    r0, [r3]
-    lsls    r0, r0, #1
-    ldr     r3, =napTab
-    ldrh    r0, [r3, r0]
-    ldr     r3, =TIME
-    ldrb    r1, [r3, #4]
-    movs    r2, #60
-    muls    r1, r2
-    adds    r0, r0, r1
-    ldrb    r1, [r3, #5]
-    adds    r0, r0, r1           @ minutes of the day + duration
-    ldrb    r5, [r3, #6]
-    ldr     r1, =1440
-    bl      divmod
-    mov     r0, r1               @ mod 1440
-    movs    r1, #60
-    bl      divmod               @ r0 = h, r1 = m
-    mov     r2, r5
-    pop     {r4, r5, pc}
 
     .thumb_func
 nap_back:
@@ -317,40 +246,6 @@ nap_mid_r:                       @ T_FN: "On" / "Off" or "30 min"
     ldr     r0, =napMinStr
     bl      ae_puts
     pop     {r4, pc}
-
-    .thumb_func
-nap_hm:                          @ r0 = h, r1 = m: "at 14:05" / "at 2:05pm"
-    push    {r0, r1, r4, lr}
-    ldr     r0, =napAtStr
-    bl      ae_puts
-    pop     {r0, r1}
-    bl      clk_hm
-    pop     {r4, pc}
-
-    .thumb_func
-nap_bot_r:                       @ T_FN: ring time ("at 14:05") of the armed nap, or of the duration being picked
-    push    {r4, lr}
-    ldr     r3, =NAP_STEP
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     2f
-    ldr     r3, =NAP_ON
-    ldrb    r0, [r3]
-    cmp     r0, #1
-    bne     9f
-    ldr     r3, =NAP_TON
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    beq     9f
-    ldr     r3, =NAP_H
-    ldrb    r0, [r3]
-    ldr     r3, =NAP_M
-    ldrb    r1, [r3]
-    bl      nap_hm
-    pop     {r4, pc}
-2:  bl      nap_target
-    bl      nap_hm
-9:  pop     {r4, pc}
 
     .align  2
     .ltorg
@@ -476,7 +371,10 @@ aa_tick:                         @ 1 s: ring once when the altitude crosses the 
     bne     1f
     strb    r0, [r4, #1]
     b       9f
-1:
+1:  ldr     r3, =ALERT_RUN       @ another alert sounds or is just being stopped: wait, the crossing stays for the next second
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    bne     9f
     movs    r0, #0               @ crossed: off (rings once)
     strb    r0, [r4]
     bl      aa_save
@@ -490,22 +388,28 @@ aa_tick:                         @ 1 s: ring once when the altitude crosses the 
 9:  pop     {r4, pc}
 
     .thumb_func
-aa_al_ok:                        @ alert screen: any key / timeout -> stop the sound, close
+aa_al_ok:                        @ alert screen: any key / timeout -> close (aa_al_exit stops the sound)
     push    {r4, lr}
-    bl      SND_STOP
     bl      goBack
     movs    r0, #1
     pop     {r4, pc}
 
     .thumb_func
+snd_stop:                        @ the stock stop only mutes: its 100 ms tick plays the melody on unless it is cleared too
+    push    {lr}
+    bl      SND_STOP
+    bl      SND_RESET
+    pop     {pc}
+
+    .thumb_func
 aa_al_exit:                      @ closed: stop the sound, a lit backlight times out normally
     push    {r4, lr}
-    bl      SND_STOP
+    bl      snd_stop
     ldr     r3, =ALLT
     ldrb    r0, [r3]
     cmp     r0, #0
     bne     1f
-    bl      lightOnTmr
+    bl      st_light
 1:
     movs    r0, #1
     pop     {r4, pc}
@@ -967,6 +871,9 @@ lock_view_cmp:                   @ replaces 'ldr r1,=appClockSnoozeView; cmp r0,
     ldr     r1, =stmAlView
     cmp     r0, r1
     beq     1f
+    ldr     r1, =baView          @ Replace battery soon
+    cmp     r0, r1
+    beq     1f
     ldr     r1, =VIEW_SNOOZE
 1:  cmp     r0, r1
     bx      lr
@@ -1293,16 +1200,9 @@ ind_sync:
 temp_tick:                       @ 1 s (main context)
     push    {r4, lr}
     ldr     r4, =TMP_CNT
-    ldr     r3, =VIEW_SP
-    ldrb    r0, [r3]
-    ldr     r3, =modeIndex
-    ldrb    r1, [r3]
-    orrs    r0, r1
-    bne     8f
-    ldr     r3, =LROW_IDX
-    ldrb    r0, [r3]
-    cmp     r0, #TEMP_IDX
-    bne     8f
+    bl      temp_want            @ its own row, Var. line or Top line
+    cmp     r0, #0
+    beq     8f
     ldrb    r0, [r4]
     cmp     r0, #0
     beq     1f
@@ -1916,6 +1816,10 @@ boot_b:                          @ from boot_ge: batch B state
 
     .macro TXTP name, field, style, type, arg
 \name:       .word 0, nmGeValue, \field, \name\()_d
+    TXTD \name, \style, \type, \arg
+    .endm
+
+    .macro TXTD name, style, type, arg         @ the data alone, for a panel record built in RAM
 \name\()_d:  .word 10, \name\()_o, \style
 \name\()_o:  .word STR_TPL_ARG0, \name\()_a, 1
 \name\()_a:  .word \name\()_g
@@ -1923,13 +1827,13 @@ boot_b:                          @ from boot_ge: batch B state
     .endm
 
 lrowOrd:                                    @ bottom-row cycling order: Seconds, Dual time, Zulu, sunrise .. moon,
-    .byte 0, 1, ZU_IDX                      @ next alarm, timer, stopwatch, log, battery, date, temperature, graph,
+    .byte 0, VAR_IDX, 1, ZU_IDX             @ next alarm, timer, stopwatch, log, battery, date, temperature, graph,
     .set lri, 2                             @ pressure, altitude
     .rept LOWER_N-4
     .byte lri
     .set lri, lri+1
     .endr
-    .byte ALM_IDX, LOWER_N-2, LOWER_N-1, LOG_IDX
+    .byte ALM_IDX, LOWER_N-2, LOWER_N-1, LOG_IDX, DAY_IDX, DAT_IDX, NAM_IDX
     .byte LOWER_N, LOWER_N+1, TEMP_IDX, TEMP_IDX+1, PRS_IDX, ALT_IDX
 lrowOrdEnd:
     .if lrowOrdEnd - lrowOrd - LROW_N
@@ -1999,7 +1903,7 @@ abtKeys:
     .word abt_up,     0x41
     .word abm_ee,     0x49            @ DOWN -> EEPROM -> RAM
 abtLabel:   .word 4, nmAbtView, STR_BATTERY, STY_LABEL_TOP
-    TXTP abtPct, FLD_MINUTE, STY_TPL_MID, T_FN, abt_pct_r
+    TXTP abtPct, FLD_MINUTE, nxStyMid, T_FN, abt_pct_r
     TXTP abtMv, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, abt_mv_r
 
     .global sdView
@@ -2052,7 +1956,7 @@ aaList0:    .word aaTitle, aaOnOff, aaInfo
 aaBox1:     .word 2, nmAaView, aaList1, 3
 aaList1:    .word aaTitle, aaVal, aaUnit
 aaTitle:    .word 4, nmAaView, STR_AA, STY_LABEL_TOP
-    TXTP aaOnOff, FIELD, STY_TPL_MID, T_FN, aa_onoff_r
+    TXTP aaOnOff, FIELD, nxStyMid, T_FN, aa_onoff_r
     TXTP aaInfo, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, aa_info_r
     TXTP aaVal, FIELD, STY_TPL_BIG_MID, T_FN, aa_val_r
     TXTP aaUnit, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, alt_u_r
@@ -2104,7 +2008,7 @@ hbKeys:
 hbPanel:    .word 2, nmHbView, hbList, 3
 hbList:     .word hbTitleP, hbMid, hbBot
     TXTP hbTitleP, FLD_MINUTE, STY_TPL_TOP, T_FN, hb_title_r
-    TXTP hbMid, FIELD, STY_TPL_MID, T_FN, hb_mid_r
+    TXTP hbMid, FIELD, nxStyMid, T_FN, hb_mid_r
     TXTP hbBot, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, hb_bot_r
 hbRec:      .word 3, HB, hbDefault, EE_HB
 hbDefault:  .byte 0, 7, 22
@@ -2143,29 +2047,27 @@ napKeys:
 napPanel:   .word 2, nmNapView, napList, 3
 napList:    .word napTitle, napMid, napBot
 napTitle:   .word 4, nmNapView, STR_NAP, STY_LABEL_TOP
-    TXTP napMid, FIELD, STY_TPL_MID, T_FN, nap_mid_r
-    TXTP napBot, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, nap_bot_r
+    TXTP napMid, FIELD, nxStyMid, T_FN, nap_mid_r
+    TXTP napBot, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, k_nap_bot
 napRec:     .word 1, NAP_IDX, napDefault, EE_NAP
 napTab:     .hword 15, 30, 45, 60, 90, 120, 150, 180
 napDefault: .byte 1
     .align  2
 
     .global mfView
-mfView:     .word nmMfView, mfChildren, 0x1e06
+mfView:     .word nmMfView, mfChildren, 0x1e04
 mfChildren:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, mfPanel
     .word HND_KEYS,  0, mfKeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
-    .word HND_PANEL, 0, PNL_ARROW_U
-    .word HND_PANEL, 0, PNL_ARROW_D
 mfKeysRef:  .word mfKeys, 7
 mfKeys:
     .word mf_resume, 0x41
     .word mf_resume, 0x49
     .word mf_enter, 0x01
     .word mf_exit,  0x04
-    .word cal_back, 0x51
+    .word mf_resume, 0x51
     .word cal_back, 0x59
     .word cal_top,  0x5c
 mfPanel:    .word 2, nmMfView, mfList, 3
@@ -2259,7 +2161,6 @@ stormDStr:  .asciz "Storm dist."
 magStr2:    .asciz "Mag. field"
 batteryStr: .asciz "Battery"
 customSp:   .asciz "Custom "
-alwaysStr:  .asciz "Always"
 onlyLowStr: .asciz "Only low"
 inlineStr:  .asciz "Inline"
 trendStr:   .asciz "Trend"
@@ -2269,12 +2170,10 @@ kmStr:      .asciz "km"
 utStr:      .asciz "uT"
 csOffStr:   .asciz "UP: wake"
 mStr:       .asciz "m"
-nmMfSel:    .asciz "appModeFrameSelectPanel"
 nmTempView: .asciz "appTemperatureLowerView"
 nmBgView:   .asciz "appBaroGraphClockView"
 nmAbtView:  .asciz "appAboutBatteryView"
 nmSdView:   .asciz "appStormDistanceView"
-nmSdTimer:  .asciz "appStormDistanceTimer"
 nmMfView:   .asciz "appMagFieldView"
 nmNapView:  .asciz "appNapAlarmView"
     .global napStr
@@ -2282,13 +2181,11 @@ napStr:     .asciz "Nap alarm"
 napMinStr:  .asciz " min"
 napAtStr:   .asciz "at "
 nmAaView:   .asciz "appAltAlarmSettingView"
-nmAaSel:    .asciz "appAltAlarmSelectPanel"
     .global hbStr, snzcStr, toffStr, aaStr
 hbStr:      .asciz "Hourly beep"
 snzcStr:    .asciz "Snooze rep."
 toffStr:    .asciz "Temp offset"
 aaStr:      .asciz "Alt. alarm"
-hbAlwaysStr: .asciz "Always"
 hbCustomStr: .asciz "Custom"
 hbStartStr: .asciz "Start time"
 hbEndStr:   .asciz "End time"
@@ -2877,7 +2774,7 @@ tcxKeys:
 tcxPanel:   .word 2, nmTcxView, tcxList, 3
 tcxList:    .word tcxTitleP, tcxMid, tcxBot
     TXTP tcxTitleP, FLD_MINUTE, STY_TPL_TOP, T_FN, tcx_title_r
-    TXTP tcxMid, FIELD, STY_TPL_MID, T_FN, tcx_mid_r
+    TXTP tcxMid, FIELD, nxStyMid, T_FN, tcx_mid_r
     TXTP tcxBot, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, tcx_bot_r
 tcxRec:     .word 2, TCX, tcxDefault, EE_TCXO
 tcxModes:   .word offStr, onStr, hbCustomStr
@@ -3076,6 +2973,7 @@ epTitle:    .word 4, nmEpView, STR_EPOCH, STY_LABEL_TOP
 @ text styles {4, 0xe8, x, y, w, h, font, band | align}: big HH:MM right-aligned in 0..36, small seconds on its baseline from 38
 epStyBig:   .byte 4, 0, 0xe8, 0, 0, 0, 37, 14, 1, 0x22, 0, 0
 epStySec:   .byte 4, 0, 0xe8, 0, 38, 7, 12, 7, 0, 0x21, 0, 0
+tdStyUnit:  .byte 4, 0, 0xe8, 0, 38, 7, 10, 7, 0, 0x21, 0, 0      @ narrower: x 48..49 holds the NEXT arrow
     TXTP epVal, FIELD, STY_TPL_BOTTOM, T_FN, ep_val_r
 epMonTab:   .hword 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
     .global epochStr
@@ -3359,8 +3257,6 @@ swKeys:
     .incbin "gen/sw_keys.bin"
 swLapStr:   .asciz "Lap"
 swSplitStr: .asciz "Split"
-nmSwLower:  .asciz "appStopWatchLapLowerPanel"
-nmSwSel:    .asciz "appStopWatchLapSelectPanel"
     .align  2
 
 @ ================= Apps > Tide wave =================
@@ -3368,14 +3264,17 @@ nmSwSel:    .asciz "appStopWatchLapSelectPanel"
 @ Middle: one period of the curve around now (or the browsed event) with a dot, height scaled
 @ by the moon (spring tides ~1.5 days after new / full moon, neap after the quarters).
 @ Bottom: "High 14:32" / "Low 20:45"; UP/DOWN browse the events, the top shows their date.
-@ NEXT sets the reference high tide (day, month, hour, minute; this or last year).
+@ NEXT switches to the heights: the event's in the middle, the level now on top (m / ft as the altitude).
+@ Hold NEXT sets the reference high tide (day, month, hour, minute; this or last year) and its high / low water.
 
     .equ TD_P,       74524            @ M2 period in 0.01 min
     .equ TD_H,       37262            @ half period
     .equ TD_SYN,     42524            @ synodic month in min
     .equ TD_MOON0,   10454            @ new moon 2000-01-06 18:14 + 1.5 days lag, min since 2000
     .equ TD_XL,      3                @ graph: columns 3..47, centre 25
-    .equ TD_YC,      16               @ graph centre row, height up to +-6
+    .equ TD_YC,      16               @ graph centre row, height up to +-5: with the dot rows 10..22 of 9..22 (23 = mode line)
+    .equ TD_HMIN,    -1000            @ heights in cm
+    .equ TD_HMAX,    2000
 
     .text
     .align  2
@@ -3432,9 +3331,31 @@ td_r:                            @ -> r0 = phase of now in 0.01 min after a high
     pop     {r4, r5, pc}
 
     .thumb_func
+td_ref:                          @ -> r0 = 0 when there is no tide to count from; r3 = &TD_REF
+    push    {lr}
+    bl      k_td_db
+    cmp     r0, #0
+    bne     1f
+    ldr     r3, =TD_REF
+    ldr     r0, [r3]
+1:  pop     {pc}
+
+    .thumb_func
+td_evdb:                         @ td_event from the database
+    mov     r0, r6
+    bl      k_td_event
+    lsrs    r1, r0, #31
+    lsls    r0, r0, #1
+    lsrs    r0, r0, #1
+    pop     {r4, r5, r6, pc}
+
+    .thumb_func
 td_event:                        @ r0 = event index -> r0 = its local minute since 2000, r1 = 0 high / 1 low
     push    {r4, r5, r6, lr}
     mov     r6, r0
+    bl      k_td_db
+    cmp     r0, #0
+    bne     td_evdb
     bl      td_r
     mov     r5, r1               @ now
     ldr     r2, =TD_H
@@ -3456,7 +3377,15 @@ td_event:                        @ r0 = event index -> r0 = its local minute sin
     pop     {r4, r5, r6, pc}
 
     .thumb_func
-td_amp:                          @ r0 = minute -> r0 = curve height 2 (neap) .. 6 (spring) rows
+td_amp:                          @ r0 = minute -> r0 = curve height 2 (neap) .. 5 (spring) rows
+    push    {lr}
+    bl      td_rng
+    movs    r1, #150
+    bl      divmod
+    pop     {pc}
+
+    .thumb_func
+td_rng:                          @ r0 = minute -> r0 = relative tidal range 317 (neap) .. 825 (spring)
     push    {r4, lr}
     ldr     r1, =TD_MOON0
     subs    r0, r0, r1
@@ -3475,13 +3404,167 @@ td_amp:                          @ r0 = minute -> r0 = curve height 2 (neap) .. 
     lsls    r0, r0, #1
     ldr     r1, =571
     adds    r0, r0, r1
-    movs    r1, #127
+    pop     {r4, pc}
+
+    .thumb_func
+td_level:                        @ r0 = minute, r1 = cos * 16 (+-2032, 2032 = high water) -> r0 = level in cm
+    push    {r4, r5, r6, lr}
+    mov     r4, r1
+    mov     r5, r0
+    bl      k_td_db
+    cmp     r0, #0
+    beq     1f
+    mov     r0, r5
+    bl      k_td_level
+    pop     {r4, r5, r6, pc}
+1:  mov     r0, r5
+    bl      td_rng
+    mov     r5, r0
+    ldr     r3, =TD_REF
+    ldr     r0, [r3]
+    bl      td_rng
+    mov     r1, r0               @ range at the reference tide
+    ldr     r3, =TD_HI
+    movs    r0, #0
+    ldrsh   r2, [r3, r0]
+    movs    r0, #2
+    ldrsh   r3, [r3, r0]
+    adds    r6, r2, r3
+    subs    r0, r2, r3
+    muls    r0, r5, r0           @ full range then, cm (up to 78 m)
     bl      divmod
+    muls    r0, r4, r0
+    ldr     r1, =2032
+    muls    r6, r1, r6
+    adds    r0, r0, r6           @ (range * cos + high + low) / 2, in 1/4064
+    ldr     r1, =4064*8192+2032
+    adds    r0, r0, r1           @ positive for divmod, rounded
+    ldr     r1, =4064
+    bl      divmod
+    ldr     r1, =8192
+    subs    r0, r0, r1
+    pop     {r4, r5, r6, pc}
+
+    .thumb_func
+td_hset:                         @ -> r0 = 1 if the heights and the tide are set (flags too)
+    push    {lr}
+    bl      td_ref
+    cmp     r0, #0
+    beq     9f
+    bl      now2k
+    cmp     r0, #0
+    beq     9f
+    bl      k_td_db              @ the database knows the heights
+    cmp     r0, #0
+    bne     9f
+    ldr     r3, =TD_HI
+    ldrh    r0, [r3]
+    ldrh    r1, [r3, #2]
+    subs    r0, r0, r1
+    beq     9f
+    movs    r0, #1
+9:  cmp     r0, #0
+    pop     {pc}
+
+    .thumb_func
+td_now:                          @ -> r0 = level now, cm
+    push    {r4, r5, lr}
+    bl      k_td_db
+    cmp     r0, #0
+    beq     1f
+    bl      now2k
+    bl      k_td_level
+    pop     {r4, r5, pc}
+1:
+    bl      td_r
+    mov     r5, r1
+    lsls    r0, r0, #10
+    ldr     r1, =TD_P
+    bl      divmod               @ 0..1023
+    lsrs    r1, r0, #4
+    ldr     r3, =tdCos
+    ldrsb   r4, [r3, r1]
+    adds    r1, r1, #1
+    movs    r2, #63
+    ands    r1, r2
+    ldrsb   r1, [r3, r1]
+    subs    r1, r1, r4
+    lsls    r0, r0, #28
+    lsrs    r0, r0, #28
+    muls    r1, r0, r1           @ between two table entries
+    lsls    r4, r4, #4
+    adds    r1, r1, r4
+    mov     r0, r5
+    bl      td_level
+    pop     {r4, r5, pc}
+
+    .thumb_func
+td_c2t:                          @ r0 = cm (signed) -> r0 = tenths of the altitude unit (signed)
+    push    {r4, lr}
+    asrs    r4, r0, #31
+    eors    r0, r4
+    subs    r0, r0, r4
+    ldr     r3, =ALT_UNIT
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    beq     1f
+    adds    r0, r0, #5
+    movs    r1, #10
+    b       2f
+1:  movs    r1, #125             @ 0.1 ft = 3.048 cm
+    muls    r0, r1, r0
+    adds    r0, #190
+    ldr     r1, =381
+2:  bl      divmod
+    eors    r0, r4
+    subs    r0, r0, r4
+    pop     {r4, pc}
+
+    .thumb_func
+td_t2c:                          @ r0 = tenths of the altitude unit (signed) -> r0 = cm (signed)
+    push    {r4, lr}
+    asrs    r4, r0, #31
+    eors    r0, r4
+    subs    r0, r0, r4
+    ldr     r3, =ALT_UNIT
+    ldrb    r1, [r3]
+    cmp     r1, #1
+    beq     1f
+    movs    r1, #10
+    muls    r0, r1, r0
+    b       2f
+1:  ldr     r1, =381
+    muls    r0, r1, r0
+    adds    r0, #62
+    movs    r1, #125
+    bl      divmod
+2:  eors    r0, r4
+    subs    r0, r0, r4
+    pop     {r4, pc}
+
+    .thumb_func
+td_hput:                         @ r0 = cm: print "3.4" / "-0.2" in the altitude unit
+    push    {r4, lr}
+    bl      td_c2t
+    mov     r4, r0
+    bpl     1f
+    rsbs    r4, r4, #0
+    movs    r0, #'-'
+    bl      putChar
+1:  mov     r0, r4
+    movs    r1, #1
+    bl      pdec
     pop     {r4, pc}
 
     .thumb_func
 td_draw:                         @ from ring_draw_hook: clear the old points, compute and draw the new ones
     push    {r4, r5, r6, r7, lr}
+    ldr     r3, =TD_PG
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     0f
+    pop     {r4, r5, r6, r7, pc} @ heights: nothing to draw (td_next wiped the curve)
+0:
     ldr     r0, =tdRing
     movs    r1, #0
     movs    r2, #TD_NP
@@ -3489,8 +3572,7 @@ td_draw:                         @ from ring_draw_hook: clear the old points, co
     bl      RING_ARC
     movs    r7, #0               @ phase 0..1023 at the centre
     movs    r6, #0               @ height
-    ldr     r3, =TD_REF
-    ldr     r0, [r3]
+    bl      td_ref
     cmp     r0, #0
     beq     3f                   @ no reference: flat line
     bl      now2k
@@ -3500,7 +3582,13 @@ td_draw:                         @ from ring_draw_hook: clear the old points, co
     ldrb    r0, [r3]
     cmp     r0, #0
     bne     1f
-    bl      td_r                 @ now
+    bl      k_td_db
+    cmp     r0, #0
+    beq     11f
+    bl      now2k
+    mov     r4, r0
+    b       3f
+11: bl      td_r                 @ now
     mov     r4, r1
     lsls    r0, r0, #10
     ldr     r1, =TD_P
@@ -3513,8 +3601,34 @@ td_draw:                         @ from ring_draw_hook: clear the old points, co
 2:  mov     r0, r4
     bl      td_amp
     mov     r6, r0
-3:  movs    r4, #0               @ column
-    ldr     r5, =TD_PTS
+3:  ldr     r5, =TD_PTS
+    bl      td_ref
+    cmp     r0, #0
+    beq     31f
+    bl      k_td_db
+    cmp     r0, #0
+    beq     31f
+    mov     r7, r4               @ database: the minute in the centre
+    movs    r4, #0
+41: movs    r0, r4               @ 745 min in 44 columns
+    subs    r0, #22
+    ldr     r1, =TD_P/44
+    muls    r0, r1
+    movs    r1, #100
+    bl      sdiv
+    adds    r0, r0, r7
+    bl      k_td_row
+    movs    r1, #TD_YC
+    subs    r1, r1, r0
+    adds    r0, r4, #TD_XL
+    strb    r0, [r5]
+    strb    r1, [r5, #1]
+    adds    r5, r5, #2
+    adds    r4, r4, #1
+    cmp     r4, #45
+    blo     41b
+    b       42f
+31: movs    r4, #0               @ column
 4:  movs    r0, r4
     lsls    r0, r0, #10
     movs    r1, #44
@@ -3542,7 +3656,7 @@ td_draw:                         @ from ring_draw_hook: clear the old points, co
     adds    r4, r4, #1
     cmp     r4, #45
     blo     4b
-    ldr     r3, =TD_PTS+22*2+1   @ the dot: 8 pixels around the centre point
+42: ldr     r3, =TD_PTS+22*2+1   @ the dot: 8 pixels around the centre point
     ldrb    r2, [r3]
     ldr     r6, =tdDot
     movs    r4, #0
@@ -3631,8 +3745,7 @@ tde_fld:                         @ r0 = step 0..3 -> r0 = its value in TD_ED: da
     .thumb_func
 td_title_r:                      @ T_FN: "Tide wave", or "Tue 22.12." for an event on another day
     push    {r4, r5, r6, r7, lr}
-    ldr     r3, =TD_REF
-    ldr     r0, [r3]
+    bl      td_ref
     cmp     r0, #0
     beq     8f
     bl      now2k
@@ -3683,15 +3796,69 @@ td_title_r:                      @ T_FN: "Tide wave", or "Tue 22.12." for an eve
     mov     r1, r6
     bl      td_dm
     pop     {r4, r5, r6, r7, pc}
-8:  ldr     r0, =tideStr
+8:  ldr     r3, =TD_PG           @ heights page: "Now 3.4m"
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     7f
+    bl      td_hset
+    beq     7f
+    ldr     r0, =tdNowStr
     bl      ae_puts
+    bl      td_now
+    bl      td_hput
+    bl      alt_u_r
+    pop     {r4, r5, r6, r7, pc}
+7:  bl      k_td_name            @ the harbour, or "Tide wave"
     pop     {r4, r5, r6, r7, pc}
 
+    .align  2
+    .ltorg
+
     .thumb_func
-td_bot_r:                        @ T_FN: "High 14:32" / "Low 20:45" / "Set tide"
+td_big_r:                        @ T_FN: heights page: water level of the event, big
     push    {r4, lr}
-    ldr     r3, =TD_REF
-    ldr     r0, [r3]
+    ldr     r3, =TD_PG
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     9f
+    bl      td_hset
+    beq     8f
+    ldr     r3, =TD_E
+    ldrb    r0, [r3]
+    bl      td_event
+    ldr     r2, =2032
+    cmp     r1, #0
+    beq     1f
+    rsbs    r2, r2, #0
+1:  mov     r1, r2
+    bl      td_level
+    bl      td_hput
+    pop     {r4, pc}
+8:  ldr     r0, =tdNoStr
+    bl      ae_puts
+9:  pop     {r4, pc}
+
+    .thumb_func
+td_unit_r:                       @ T_FN: its unit
+    push    {lr}
+    ldr     r3, =TD_PG
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     9f
+    bl      alt_u_r
+9:  pop     {pc}
+
+    .thumb_func
+td_bot_r:                        @ T_FN: "High 14:32" / "Low 20:45", "Hold NEXT" (to set) without a tide or heights
+    push    {r4, lr}
+    ldr     r3, =TD_PG
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     2f
+    bl      td_hset
+    beq     8f
+2:
+    bl      td_ref
     cmp     r0, #0
     beq     8f
     bl      now2k
@@ -3738,6 +3905,7 @@ td_enter:
     .thumb_func
 td_exit:                         @ leaving (BACK, editor, hold BACK): wipe the graph points, the menu draws only its own boxes
     push    {r4, lr}
+    bl      lr_hold_end
     ldr     r0, =tdRing
     movs    r1, #0
     movs    r2, #TD_NP
@@ -3762,8 +3930,7 @@ td_up:                           @ earlier event
     .thumb_func
 td_dn:                           @ later event
     push    {r4, lr}
-    ldr     r3, =TD_REF
-    ldr     r0, [r3]
+    bl      td_ref
     cmp     r0, #0
     beq     9f
     ldr     r3, =TD_E
@@ -3777,9 +3944,37 @@ td_dn:                           @ later event
     pop     {r4, pc}
 
     .thumb_func
-td_set:                          @ NEXT: high-tide editor
+td_press:                        @ NEXT down: circle for the editor
+    push    {lr}
+    ldr     r3, =DOWN_HOLD
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    bne     9f
+    bl      held_mask
+    cmp     r0, #2               @ NEXT alone; crown_chk_hook asks the same in state 0
+    bne     9f
+    bl      gl_start
+9:  movs    r0, #1
+    pop     {pc}
+
+    .thumb_func
+td_next:                         @ NEXT short: graph <-> heights
     push    {r4, lr}
-    ldr     r0, =tdEdView
+    bl      td_exit
+    ldr     r3, =TD_PG
+    ldrb    r0, [r3]
+    movs    r1, #1
+    eors    r0, r1
+    strb    r0, [r3]
+    bl      td_redraw
+    movs    r0, #1
+    pop     {r4, pc}
+
+    .thumb_func
+td_set:                          @ hold NEXT: high-tide editor
+    push    {r4, lr}
+    bl      lr_hold_end
+    ldr     r0, =pkTView         @ Manual (goes on to the editor) or a harbour
     bl      openView
     movs    r0, #1
     pop     {r4, pc}
@@ -3823,6 +4018,10 @@ tde_enter:
     strb    r0, [r2, #2]
     ldrb    r0, [r3, #5]
     strb    r0, [r2, #3]
+    ldr     r3, =TD_HI
+    ldr     r0, [r3]
+    ldr     r3, =TD_EDH
+    str     r0, [r3]
     ldr     r3, =TD_STEP
     movs    r0, #0
     strb    r0, [r3]
@@ -3833,6 +4032,50 @@ tde_enter:
     pop     {r4, pc}
 
     .thumb_func
+tde_hadj:                        @ steps 4, 5: r2 = 1 up / 0 down: high / low water by 0.1, held faster
+    push    {r4, r5, lr}
+    ldr     r3, =TD_STEP
+    ldrb    r5, [r3]
+    ldr     r4, =TD_EDH
+    movs    r0, #1
+    cmp     r2, #0
+    bne     1f
+    rsbs    r0, r0, #0
+1:  bl      hold_mul
+    mov     r2, r0
+    cmp     r5, #4
+    beq     2f
+    adds    r4, r4, #2
+2:  movs    r0, #0
+    ldrsh   r0, [r4, r0]
+    push    {r2}
+    bl      td_c2t
+    pop     {r2}
+    adds    r0, r0, r2
+    bl      td_t2c
+    ldr     r1, =TD_HMAX
+    cmp     r5, #4
+    beq     3f
+    subs    r3, r4, #2           @ low water: not above the high water
+    movs    r1, #0
+    ldrsh   r1, [r3, r1]
+3:  cmp     r0, r1
+    ble     4f
+    mov     r0, r1
+4:  ldr     r1, =TD_HMIN
+    cmp     r0, r1
+    bge     5f
+    mov     r0, r1
+5:  strh    r0, [r4]
+    bl      hb_redraw
+    bl      blinkHold
+    movs    r0, #1
+    pop     {r4, r5, pc}
+
+    .align  2
+    .ltorg
+
+    .thumb_func
 tde_up:
     movs    r2, #1
     b       tde_adj
@@ -3841,13 +4084,12 @@ tde_down:
     movs    r2, #0
     .thumb_func
 tde_adj:                         @ r2 = 1 up / 0 down; day 1..31, month 1..12, hour 0..23, minute 0..59
-    push    {r4, r5, lr}
     ldr     r3, =TD_STEP
     ldrb    r0, [r3]
     cmp     r0, #3
-    bls     1f
-    movs    r0, #0
-1:  bl      tde_fld
+    bhi     tde_hadj
+    push    {r4, r5, lr}
+    bl      tde_fld
     mov     r1, r0
     ldr     r3, =tdLims
     lsls    r4, r1, #1
@@ -3918,11 +4160,21 @@ tde_next:
     push    {r4, r5, lr}
     ldr     r4, =TD_STEP
     ldrb    r0, [r4]
-    cmp     r0, #3
+    cmp     r0, #5
     bhs     5f
     adds    r0, r0, #1
     strb    r0, [r4]
-    bl      hb_redraw
+    cmp     r0, #5
+    bne     4f
+    ldr     r3, =TD_EDH          @ low water starts at most at the high one
+    movs    r1, #0
+    ldrsh   r1, [r3, r1]
+    movs    r2, #2
+    ldrsh   r2, [r3, r2]
+    cmp     r2, r1
+    ble     4f
+    strh    r1, [r3, #2]
+4:  bl      hb_redraw
     b       9f
 5:  ldr     r3, =TIME            @ this year, or last year if that is still to come
     ldrh    r5, [r3]
@@ -3941,6 +4193,16 @@ tde_next:
     str     r4, [r3]
     ldr     r0, =tdRec
     bl      persSave
+    ldr     r3, =TD_EDH          @ an EEPROM write only for changed heights
+    ldr     r0, [r3]
+    ldr     r3, =TD_HI
+    ldr     r1, [r3]
+    cmp     r0, r1
+    beq     8f
+    str     r0, [r3]
+    ldr     r0, =tdhRec
+    bl      persSave
+8:
     ldr     r0, =beepPat
     movs    r1, #1
     movs    r2, #0
@@ -3968,11 +4230,20 @@ tde_back:
     .ltorg
 
     .thumb_func
-tde_mid_r:                       @ T_FN: "22.12." (day, month) or "14:32" (hour, minute)
+tde_mid_r:                       @ T_FN: "22.12." (day, month), "14:32" (hour, minute) or "3.4" (high, low water)
     push    {r4, lr}
     ldr     r4, =TD_ED
     ldr     r3, =TD_STEP
     ldrb    r0, [r3]
+    cmp     r0, #4
+    blo     3f
+    ldr     r3, =TD_EDH
+    subs    r0, r0, #4
+    lsls    r0, r0, #1
+    ldrsh   r0, [r3, r0]
+    bl      td_hput
+    pop     {r4, pc}
+3:
     cmp     r0, #2
     bhs     1f
     ldrb    r0, [r4]
@@ -4002,7 +4273,10 @@ tde_bot_r:                       @ T_FN: what is being set
     ldrb    r0, [r3]
     cmp     r0, #3
     bls     1f
-    movs    r0, #0
+    ldr     r0, =tdLvlStr        @ "Level m" / "Level ft"
+    bl      ae_puts
+    bl      alt_u_r
+    pop     {r4, pc}
 1:  bl      tde_fld
     lsls    r0, r0, #2
     ldr     r3, =tdeHints
@@ -4025,8 +4299,13 @@ tde_bot_r:                       @ T_FN: what is being set
     .thumb_func
 tde_title_r:
     push    {r4, lr}
+    ldr     r3, =TD_STEP
+    ldrb    r1, [r3]
     ldr     r0, =tdHtStr
-    bl      ae_puts
+    cmp     r1, #5
+    bne     1f
+    ldr     r0, =tdLtStr
+1:  bl      ae_puts
     pop     {r4, pc}
 
     .thumb_func
@@ -4067,19 +4346,23 @@ tdChildren:
     .word HND_PANEL, 0, PNL_ARROW_U
     .word HND_PANEL, 0, PNL_ARROW_R
     .word HND_PANEL, 0, PNL_ARROW_D
-tdKeysRef:  .word tdKeys, 9
+tdKeysRef:  .word tdKeys, 11
 tdKeys:
     .word td_enter, 0x01
     .word td_exit,  0x04
-    .word td_set,   0x51
+    .word td_press, 0x50
+    .word td_next,  0x51
+    .word td_set,   0x54
     .word td_up,    0x40
     .word td_up,    0x45
     .word td_dn,    0x48
     .word td_dn,    0x4d
     .word cal_back, 0x59
     .word cal_top,  0x5c
-tdPanel:    .word 2, nmTdView, tdList, 3
-tdList:     .word tdTitleP, tdGraph, tdBot
+tdPanel:    .word 2, nmTdView, tdList, 5
+tdList:     .word tdTitleP, tdBig, tdUnit, tdGraph, tdBot      @ the graph after the texts: empty ones clear their boxes
+    TXTP tdBig, FIELD, epStyBig, T_FN, td_big_r
+    TXTP tdUnit, FIELD, tdStyUnit, T_FN, td_unit_r
     TXTP tdTitleP, FIELD, STY_TPL_TOP, T_FN, td_title_r
 tdGraph:    .word 0, nmTdGraph, FIELD, tdGData
 tdGData:    .word 8, tdRing, TD_NP << 8, TD_POS   @ the renderer stores the field value at +12: RAM only
@@ -4114,6 +4397,8 @@ tdeList:    .word tdeTitleP, tdeMid, tdeBot
     TXTP tdeBot, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, tde_bot_r
 tdRec:      .word 4, TD_REF, tdDefault, EE_TIDE
 tdDefault:  .word 0
+    .global tdhRec
+tdhRec:     .word 4, TD_HI, tdDefault, EE_TIDEH
 tdWdays:    .word tdW0, tdW1, tdW2, tdW3, tdW4, tdW5, tdW6
 tdeHints:   .word tdDayStr, tdMonStr, tdHourStr, tdMinStr
 tdCos:      .byte 127,126,125,122,117,112,106,98,90,81,71,60,49,37,25,12,0,-12,-25,-37,-49,-60,-71,-81,-90,-98,-106,-112,-117,-122,-125,-126
@@ -4125,8 +4410,12 @@ tdLims:     .byte 1,31, 1,12, 0,23, 0,59
 tideStr:    .asciz "Tide wave"
 tdHighStr:  .asciz "High "
 tdLowStr:   .asciz "Low "
-tdSetStr:   .asciz "Set: NEXT"
+tdSetStr:   .asciz "Hold NEXT"
 tdHtStr:    .asciz "High tide"
+tdLtStr:    .asciz "Low tide"
+tdLvlStr:   .asciz "Level "
+tdNowStr:   .asciz "Now "
+tdNoStr:    .asciz "-.-"
 tdDayStr:   .asciz "Day"
 tdMonStr:   .asciz "Month"
 tdHourStr:  .asciz "Hour"
@@ -4139,6 +4428,5 @@ tdW4:       .asciz "Thu"
 tdW5:       .asciz "Fri"
 tdW6:       .asciz "Sat"
 nmTdView:   .asciz "appTideWaveView"
-nmTdGraph:  .asciz "appTideWaveGraphPanel"
 nmTdEdView: .asciz "appTideRefSettingView"
     .align  2

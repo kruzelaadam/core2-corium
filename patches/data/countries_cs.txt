@@ -1,0 +1,165 @@
+# Czech country names: English|Czech
+Albania|Albánie
+Andorra|Andorra
+Austria|Rakousko
+Belarus|Bělorusko
+Belgium|Belgie
+Bosnia|Bosna
+Bulgaria|Bulharsko
+Croatia|Chorvatsko
+Czechia|Česko
+Denmark|Dánsko
+Estonia|Estonsko
+Faroe Is.|Faerské o.
+Finland|Finsko
+France|Francie
+Germany|Německo
+Greece|Řecko
+Hungary|Maďarsko
+Iceland|Island
+Ireland|Irsko
+Isle of Man|Man
+Italy|Itálie
+Latvia|Lotyšsko
+Liechtenstein|Lichtenšt.
+Lithuania|Litva
+Luxembourg|Lucembursko
+Moldova|Moldavsko
+Monaco|Monako
+Montenegro|Černá Hora
+Netherlands|Nizozemsko
+N. Macedonia|S.Makedonie
+Norway|Norsko
+Poland|Polsko
+Portugal|Portugalsko
+Romania|Rumunsko
+Russia|Rusko
+Serbia|Srbsko
+Slovakia|Slovensko
+Slovenia|Slovinsko
+Spain|Španělsko
+Svalbard|Špicberky
+Sweden|Švédsko
+Switzerland|Švýcarsko
+UK|V. Británie
+Ukraine|Ukrajina
+Bahamas|Bahamy
+Bermuda|Bermudy
+Br. Virgin I.|Brit.Panen.
+Canada|Kanada
+Cayman Is.|Kajm. o.
+Costa Rica|Kostarika
+Cuba|Kuba
+Dominica|Dominika
+Dominican R.|Dominikán.
+El Salvador|Salvador
+Greenland|Grónsko
+Jamaica|Jamajka
+Martinique|Martinik
+Mexico|Mexiko
+Nicaragua|Nikaragua
+Puerto Rico|Portoriko
+St Kitts|Sv. Kryštof
+St Lucia|Sv. Lucie
+St Vincent|Sv. Vincenc
+US Virgin I.|Am.Panen.
+Argentina|Argentina
+Bolivia|Bolívie
+Brazil|Brazílie
+Colombia|Kolumbie
+Ecuador|Ekvádor
+Falkland Is.|Falklandy
+Fr. Guiana|Fr. Guyana
+Suriname|Surinam
+Afghanistan|Afghánistán
+Armenia|Arménie
+Azerbaijan|Ázerbájdžán
+Bahrain|Bahrajn
+Bangladesh|Bangladéš
+Bhutan|Bhútán
+Brunei|Brunej
+Cambodia|Kambodža
+China|Čína
+Cyprus|Kypr
+Georgia|Gruzie
+Hong Kong|Hongkong
+India|Indie
+Indonesia|Indonésie
+Iran|Írán
+Iraq|Irák
+Israel|Izrael
+Japan|Japonsko
+Jordan|Jordánsko
+Kazakhstan|Kazachstán
+Kuwait|Kuvajt
+Kyrgyzstan|Kyrgyzstán
+Lebanon|Libanon
+Malaysia|Malajsie
+Maldives|Maledivy
+Mongolia|Mongolsko
+Myanmar|Myanmar
+Nepal|Nepál
+North Korea|KLDR
+Oman|Omán
+Pakistan|Pákistán
+Palestine|Palestina
+Philippines|Filipíny
+Qatar|Katar
+Saudi Arabia|Saúd.Arábie
+Singapore|Singapur
+South Korea|Jižní Korea
+Sri Lanka|Srí Lanka
+Syria|Sýrie
+Taiwan|Tchaj-wan
+Tajikistan|Tádžikistán
+Thailand|Thajsko
+Turkey|Turecko
+Turkmenist.|Turkmenist.
+UAE|SAE
+Uzbekistan|Uzbekistán
+Yemen|Jemen
+Algeria|Alžírsko
+Cabo Verde|Kapverdy
+C. Afr. Rep.|Středoafr.r.
+Cameroon|Kamerun
+Chad|Čad
+Comoros|Komory
+Congo|Kongo
+Djibouti|Džibutsko
+DR Congo|DR Kongo
+Eq. Guinea|Rov. Guinea
+Eswatini|Svazijsko
+Ethiopia|Etiopie
+Gambia|Gambie
+Guinea-Bissau|G.-Bissau
+Ivory Coast|Pobř.slon.
+Kenya|Keňa
+Liberia|Libérie
+Libya|Libye
+Madagascar|Madagaskar
+Mauritania|Mauritánie
+Mauritius|Mauricius
+Morocco|Maroko
+Mozambique|Mosambik
+Namibia|Namibie
+Nigeria|Nigérie
+Saint Helena|Sv. Helena
+Sao Tome|Sv. Tomáš
+Seychelles|Seychely
+Somalia|Somálsko
+South Africa|JAR
+South Sudan|Jižní Súdán
+Sudan|Súdán
+Tanzania|Tanzanie
+Tunisia|Tunisko
+W. Sahara|Z. Sahara
+Zambia|Zambie
+Australia|Austrálie
+East Timor|V. Timor
+Fiji|Fidži
+Fr. Polynesia|Fr.Polynésie
+N. Caledonia|N.Kaledonie
+N. Zealand|N. Zéland
+New Zealand|N. Zéland
+Solomon Is.|Šalamoun.o.
+Egypt|Egypt

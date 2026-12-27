@@ -1,0 +1,459 @@
+# Czech texts: English|Czech; @label|Czech overrides one text by its label in the sources.
+# At most about 47 px wide (kdata.py prints what is wider than its English text and 47 px).
+countd %0'%1|odp. %0'%1
+set reference?|nastav. ref.?
+avg %0%1/min|prů %0%1/min
+%0 logs free|volných: %0
+rec interval|interval
+Altitude: %0|Výška: %0
+Light button|Tl. světla
+Air pressure|Tlak vzd.
+Ver. %0.%1.%2|Ver. %0.%1.%2
+Raise to wake|Probuzení
+Reset settings|Vymaz. nast.
+Resetting...|Mažu...
+Steps achieved|Cíl splněn
+Serial number|Výr. číslo
+Model number|Model
+Keep vertical|Drž svisle
+Suunto Core 2|Suunto Core 2
+hw %0%1%2%3%4%5|hw %0%1%2%3%4%5
+max %0 %1|max %0 %1
+ref. %0 %1|ref. %0 %1
+peak %0%1|vrch. %0%1
+asc %0%1|výs %0%1
+dsc %0%1|ses %0%1
+%0.asc %1%2|%0.vý. %1%2
+avg %0%1|prů %0%1
+Calibr. RTC|Kalibr. RTC
+split %0|mez. %0
+alti-baro|výška-tlak
+%0h left|zbývá %0h
+Storm alarm|Bouřka
+Reference|Reference
+Sea level|Hlad. moře
+sea level:|hlad. moře:
+ALTI-BARO|Výška-tlak
+profile:|profil:
+Depthmeter|Hloubkoměr
+Altimeter|Výškoměr
+Barometer|Barometr
+automatic|automat.
+Declination|Deklinace
+Location|Poloha
+Countdown|Odpočet
+Dual time|Druhý čas
+Time-date|Čas a datum
+Temperature|Teplota
+backlight|podsvícení
+any button|každé tlač.
+Button tone|Tón tlačítek
+Tone guides|Tóny nápov.
+Altitude|Výška
+Language|Jazyk
+Keep level|Drž rovně
+turn left|vlevo
+turn right|vpravo
+Imperial|Imperiální
+settings|nastavení
+Any button|Každé tlač.
+Connect App|Přip. app
+Pair App|Párovat app
+Syncing...|Synchr...
+Date format|Formát data
+Device name|Název
+End time|Konec
+Everyday|Každý den
+Light color|Barva světla
+Checking...|Kontrola...
+Complete|Hotovo
+Low battery|Slabá bat.
+Up to date|Aktuální
+Update now|Aktualiz.
+Settings|Nastavení
+Start time|Začátek
+Step target|Cíl kroků
+Stopwatch|Stopky
+Sync App|Synch. app
+Time format|Formát času
+Unit system|Jednotky
+Wan Cres|Ub. srpek
+Wan Gibb|Ubývá
+Wax Cres|Dor. srpek
+Wax Gibb|Dorůstá
+Weekdays|Prac. dny
+Software|Software
+Hardware|Hardware
+Bluetooth|Bluetooth
+Step count|Krokoměr
+Updating|Aktualiz.
+Setting...|Nastav...
+Calibration|Kalibrace
+Calibrated|Hotovo
+beep off|bez tónu
+Light Level|Jas
+yes   no|ano   ne
+Alt. Dif|Rozd. výš.
+Lock dir.|Azimut
+contrast|kontrast
+magfield|mag. pole
+pressure|tlak
+lap %0|kolo %0
+logbook|deník
+lock|zamknout
+unlock|odemkn.
+memory|paměť
+full|plná
+free|volno
+empty|prázdné
+view|zobrazit
+Profile|Profil
+Compass|Kompas
+Sunrise|Vých. slun.
+Region|Oblast
+City|Město
+Alarm|Budík
+Time|Čas
+Hours|Hodiny
+Minutes|Minuty
+Seconds|Sekundy
+Date|Datum
+Year|Rok
+Month|Měsíc
+General|Obecné
+meter|metry
+feet|stopy
+Units|Jednotky
+unit:|jednotka:
+Start|Start
+compass|kompas
+Rotate|Otáčej
+Snooze?|Odložit?
+Hello!|Ahoj!
+Metric|Metrické
+done|hotovo
+reset?|vymazat?
+Done|Hotovo
+Fail|Chyba
+Failed|Chyba
+Pairing|Párování
+Passkey|Kód
+Succeed|Hotovo
+Degrees|Stupně
+Custom|Vlastní
+Default|Výchozí
+First Q|1. čtvrť
+step %0|krok %0
+Full|Úplněk
+Green|Zelená
+moon|měsíc
+Once|Jednou
+Connect|Připojit
+Error|Chyba
+Not now|Teď ne
+Retry|Znovu
+Update|Aktualiz.
+Repeat|Opakovat
+Step|Kroky
+sync|synch.
+Third Q|3. čtvrť
+custom|vlastní
+Tones|Tóny
+Tools|Nástroje
+WELCOME|VÍTEJTE
+About|O hodinkách
+Tilt|Náklon
+beep on|s tónem
+test|test
+Ready|Připraven
+Testing|Test
+Pass|V pořádku
+split|mezičas
+Display|Displej
+version|verze
+buzzer|bzučák
+battery|baterie
+Alti|Výš
+baro|tlak
+ref.|ref.
+warning|varování
+Mon|Po
+Tue|Út
+Wed|St
+Thu|Čt
+Fri|Pá
+Sat|So
+Sun|Ne
+log|záznam
+sec|s
+Day|Den
+Yes|Ano
+No|Ne
+On|Zap
+Off|Vyp
+New|Nov
+Red|Červená
+LAP|KOLO
+Brightness|Jas
+Contrast|Kontrast
+Duration|Délka
+Seconds ring|Kruh sekund
+Alerts|Upozornění
+App light|Světlo app
+Sleep|Spánek
+Alarm 1|Budík 1
+Alarm 2|Budík 2
+Alarm 3|Budík 3
+Weekend|Víkend
+Snooze|Odložení
+Turn off?|Vypnout?
+Alarm |Budík 
+Monday|Pondělí
+Tuesday|Úterý
+Wednesday|Středa
+Thursday|Čtvrtek
+Friday|Pátek
+Saturday|Sobota
+Sunday|Neděle
+Alarm light|Světlo bud.
+Fade|Stmívání
+Zulu time|Čas Zulu
+Developer|Vývojář
+DST|Letní čas
+Abs. pres.|Abs. tlak
+North|Sever
+Auto-lock|Autozámek
+Auto exit|Autonávrat
+Apps|Aplikace
+Empty|Prázdné
+Flashlight|Svítilna
+True|Pravý
+Magnetic|Magnetický
+Sensitivity|Citlivost
+Raise sens.|Citl. prob.
+High|Vysoká
+Middle|Střední
+Low|Nízká
+Always|Vždy
+Analog|Analog.
+Drain ind.|Uk. vybíjení
+Timer ind.|Uk. časovače
+Batt. ind.|Uk. baterie
+Indicator|Ukazatel
+Save ref|Uložit ref.
+Custom 1|Vlastní 1
+Custom 2|Vlastní 2
+Custom 3|Vlastní 3
+Set|Nastavit
+Save|Uložit
+Edit|Upravit
+Storm dist.|Vzd. bouřky
+Mag. field|Mag. pole
+Battery|Baterie
+Custom |Vlastní 
+Only low|Jen slabá
+Inline|V řádku
+Trend|Trend
+Hidden|Skrytý
+UP: wake|UP: zapnout
+Nap alarm|Zdřímnutí
+at |v 
+Hourly beep|Píp. hodin
+Snooze rep.|Počet odl.
+Temp offset|Posun tepl.
+Alt. alarm|Výšk. alarm
+Crystal|Krystal
+Cold|Chladno
+Warm|Teplo
+Flat|Rovně
+Epoch time|Čas Epoch
+Lap|Kolo
+Split|Mezičas
+Tide wave|Příliv
+High |Příl 
+Low |Odl. 
+Hold NEXT|Drž NEXT
+High tide|Příliv
+Low tide|Odliv
+Level |Hlad. 
+Now |Teď 
+Hour|Hodina
+Minute|Minuta
+Batt counter|Stáří bat.
+Changed|Vyměněna
+NEXT: set|NEXT: nast.
+months (|měs. (
+Pressure|Tlak
+Indicators|Ukazatele
+Real|Skutečný
+Rising|Stoupavý
+Chirp|Cvrkot
+Double|Dvojitý
+Melody|Melodie
+Siren|Siréna
+Alarm tone|Tón budíku
+Australia|Austrálie
+Repeat?|Opakovat?
+Volume|Hlasitost
+Sunrise al.|Bud. východ
+Sync|Synch.
+Default TZ|Domácí zóna
+Manual|Ručně
+Europe|Evropa
+Asia|Asie
+Africa|Afrika
+Oceania|Oceánie
+Tally|Počítadlo
+Hold UP: 0|Drž UP: 0
+Boiling pt.|Bod varu
+Upright|Svisle
+Level|Vodováha
+Morse|Morse
+Encode|Kódovat
+Decode|Dekódovat
+NEXT: decode|NEXT: dekód.
+DOWN: clear|DOWN: smaž
+Memory|Paměť
+Alti-baro|Výška-tlak
+No data|Bez dat
+Logbook|Deník
+Log|Záznam
+Rec interval|Interval
+First |Prv. 
+Log |Záz 
+Max 64 laps|Max 64 kol
+Lap |Kol 
+Locked|Zamčeno
+View|Zobrazit
+Lock|Zamknout
+Unlock|Odemknout
+Recording|Nahrávám
+Asc |Výs 
+Dsc |Ses 
+Split |Mez. 
+Top |Top 
+Reading |Čtení 
+Tilt 3D|Náklon 3D
+Delete|Smazat
+Press O2|Tlak O2
+Sun & moon|Slun. a měs.
+PIN memory|Paměť PIN
+Create|Vytvořit
+Delete?|Smazat?
+Dive |Pon. 
+Sun is down|Slun. zapadlo
+No sunrise|Bez východu
+12 to sun|12 na slunce
+12 to moon|12 na měsíc
+Rise |Vý. 
+Storm sens.|Citl. bouřky
+Hold time|Doba držení
+Position fix|Určení pol.
+Reset|Vymazat
+Aim at A|Miř na A
+Aim at B|Miř na B
+Map A to B|Mapa A-B
+Dist. A-B|Vzdál. A-B
+From A|Od A
+From B|Od B
+Calibrate|Kalibrovat
+Bad angle|Špatný úhel
+No fix|Nelze určit
+Swatch time|Čas Swatch
+Binary time|Binární čas
+Metronome|Metronom
+Converter|Převodník
+Days until|Dny do
+Var. line|Prom. řádek
+Top line|Horní řádek
+Step length|Délka kroku
+Al. thresh.|Práh upoz.
+Maximum|Maximum
+Step |Krok 
+Replace|Vyměnit
+soon|brzy
+now|nyní
+months|měsíců
+ mo. left| m. zbývá
+ month| měsíc
+Sunset|Západ slun.
+Steps|Kroky
+Distance|Vzdálenost
+Temperat.|Teplota
+Al |Bud. 
+Set |Záp. 
+SR |Vý. 
+SS |Zá. 
+Batt |Bat. 
+Cycle|Střídat
+Line |Řádek 
+not set|nenastav.
+beats|dob
+Days: |Dnů: 
+From|Z
+To|Na
+Stealth on?|Zap. Stealth?
+Stealth off?|Vyp. Stealth?
+Sounds on|Zvuky zpět
+No sounds|Bez zvuků
+No alarms|Bez budíků
+Pool count|Bazén
+G-meter|G-metr
+Variometer|Variometr
+Vario beep|Tón varia
+Sidereal|Hvězdný čas
+Polaris|Polárka
+Steps to go|Kroky k cíli
+Sun compass|Slun. kompas
+Moon|Měsíc
+Moon down|Měs. zapadl
+Height |Výška 
+Alt |Výš 
+Lon |Dél 
+Below|Pod obz.
+Go |Cíl 
+Pool length|Délka baz.
+Pool |Bazén 
+Rest |Pauza 
+Clocks|Hodiny
+Outdoor|Příroda
+Sensors|Senzory
+Counters|Počítadla
+Utility|Pomůcky
+Buttons|Tlačítka
+System|Systém
+Zones|Pásma
+Alarm opt.|Volby bud.
+Accuracy|Přesnost
+Light|Světlo
+Raise wake|Prob. zvedn.
+Watch face|Ciferník
+Alarms|Alarmy
+Sensor|Senzor
+Heading|Azimut
+Coordinat.|Souřadnice
+Name days|Jmeniny
+Name day|Jmeniny
+Cycle speed|Střídat po
+Bottom rows|Spodní řádky
+By city|Podle města
+N. America|Sev. Amerika
+S. America|Již. Amerika
+Home city|Dom. město
+Database|Databáze
+to 2029|do 2029
+English|English
+BT is off|BT je vyp.
+Length|Délka
+Mass|Hmotnost
+Speed|Rychlost
+Area|Plocha
+Energy|Energie
+Power|Výkon
+Force|Síla
+Angle|Úhel
+@cvN5|Objem
+@afStr|Alarm
+@acStr|Spustit?
+@afWarnStr|POZOR
+@cgHereStr|splněn

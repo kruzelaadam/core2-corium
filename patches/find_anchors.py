@@ -562,7 +562,8 @@ def locate_all(ref, P, tgt):
                "STR_ON": "On", "STR_OFF": "Off", "STR_CUSTOM": "Custom", "STR_ALARM": "Alarm",
                "STR_REPEAT": "Repeat", "STR_ONCE": "Once", "STR_EVERYDAY": "Everyday", "STR_WEEKDAYS": "Weekdays",
                "STR_STORM": "Storm alarm", "STR_REFERENCE": "Reference", "STR_STEPTARGET": "Step target",
-               "STR_AIRP": "Air pressure", "STR_COUNTDOWN": "Countdown", "STR_SEALEVEL": "Sea level"}
+               "STR_AIRP": "Air pressure", "STR_COUNTDOWN": "Countdown", "STR_SEALEVEL": "Sea level",
+               "STR_TIME": "Time", "STR_STOPW": "Stopwatch"}
     found_ids = {}
     tool_str = None
     if str_tab is not None and str_n > 0:
@@ -591,7 +592,8 @@ def locate_all(ref, P, tgt):
                 "EE_DRAIN", "EE_BIND", "EE_IND", "EE_REFS", "EE_NAP", "EE_TIND", "EE_HB", "EE_SNZC", "EE_TOFF", "EE_RTWS", "EE_ABSENS", "EE_TCXO", "EE_TIDE", "EE_AALT", "FLD_CRIT",
                 "EE_CDRPT", "EE_DSTZ", "EE_BATTC", "EE_PMODE", "EE_ATONE",
                 "EE_VOL", "EE_TALLY", "EE_SRA", "EE_TZ", "EE_RECIV",
-                "EE_AEXIT", "EE_DTOFF", "EE_AZ", "EE_TILT", "EE_TILTZ", "EE_PIN", "EE_STORMS", "EE_HOLD",
+                "EE_AEXIT", "EE_DTOFF", "EE_AZ", "EE_TILT", "EE_TILTZ", "EE_PIN", "EE_STORMS", "EE_HOLD", "EE_TIDEH",
+                "FLD_STEPS", "EE_STEPL", "EE_BATCF", "EE_VARL", "EE_TOPL", "EE_DAYS", "EE_GO", "EE_POOL", "EE_TOPX",
                 "LED_BIT"):
         record("IDS", idk, P.IDS[idk], "carried over (verify on major change)")
     for k in ("T16_PWM", "LED_PORT", "CLG_IOSC"):
@@ -657,6 +659,7 @@ def locate_all(ref, P, tgt):
         ("BL_AL_LIGHT", "LIGHT_ON"),
         ("BL_LROW_HIDE", "LROW_HIDE"),
         ("BL_LROW_INIT", "LROW_OBJ_INIT"),
+        ("BL_TIME_SYNC", "TIME_SYNC"),
         ("BL_AB_NOTIFY", "NOTIFY"),
         ("BL_TIME_DISPATCH", "TIME_DISPATCH"),
         ("BL_HEAD_CALC", "HEAD_CALC"),
@@ -674,7 +677,7 @@ def locate_all(ref, P, tgt):
             record("SITE", k, None, note)
 
     # BL hook lists (several call sites of one function)
-    for k, target_fn_key in (("BL_LIGHT_UPD", "LIGHT_UPD"), ("BL_AB_WATER", "AB_SET"), ("BL_STATUS_BATT", "PANEL_SET")):
+    for k, target_fn_key in (("BL_LIGHT_UPD", "LIGHT_UPD"), ("BL_SUN_HM", "SUN_HM"), ("BL_AB_WATER", "AB_SET"), ("BL_STATUS_BATT", "PANEL_SET")):
         got = []
         for va in P.SITE[k]:
             m, _ = match_code(ref, tgt, va, lengths=(40, 32, 24, 16), pre=12)
@@ -707,7 +710,8 @@ def locate_all(ref, P, tgt):
                     ("AL_DISMISS_BNE", 0xD106), ("SNZ_ARM", 0x2005), ("SNZ_RELOAD", 0x2005), ("DECL_SIGN", 0x200F), ("IRQ_PWM_PRIO", 0x2103),
                     ("SNZ_REP_ARM", 0x200C), ("TEMP_STORE", 0x8800), ("CROWN_STEP", 0x310B),
                     ("HOLD_INIT1", 0x200F), ("HOLD_INIT2", 0x210F), ("HOLD_GATE", 0x7800), ("STORM_CMP", 0x1A40),
-                    ("PRES_REQ_IN", 0x0006), ("PROF_IN", 0x4C00), ("HOLD_LEFT", 0x4D00), ("RTW_PARAM", 0xA804)):
+                    ("PRES_REQ_IN", 0x0006), ("PROF_IN", 0x4C00), ("HOLD_LEFT", 0x4D00), ("RTW_PARAM", 0xA804),
+                    ("MAG_ACAL", 0x7EA0)):
         m, note = match_code(ref, tgt, P.SITE[k], lengths=(32, 24, 16), pre=8)
         if m is not None and tgt.u16(m) & (0xFF00 if k in ("HOLD_LEFT", "PROF_IN") else 0xFFFF) != want:
             m, note = None, "opcode 0x%04X != 0x%04X" % (tgt.u16(m), want)
@@ -925,6 +929,16 @@ def locate_all(ref, P, tgt):
     record("SITE", "SYNC_ITEMS", si if len(si) == 2 else None, "VIEW_SYNC menu refs=%d" % len(si))
     vr = tgt.find_named_obj("appRootView", 0)
     record("DATA", "VIEW_ROOT", vr[0] if len(vr) == 1 else None, "named view hits=%d" % len(vr))
+    # 1.7.3: watch-face steps view, General > Step, RTC interrupt vector
+    for sec, k, nm in (("DATA", "VIEW_STEP", "appStepCountView"), ("SITE", "STEP_VIEW", "appStepSettingView")):
+        hits = tgt.find_named_obj(nm, 0)
+        record(sec, k, hits[0] if len(hits) == 1 else None, "named view hits=%d" % len(hits))
+    sl = [transfer_literal(ref, tgt, lit) for lit in P.SITE["STEP_VIEW_LITS"]]
+    sl = [t[0] for t in sl if t[0] is not None and t[1] == res["DATA"].get("VIEW_STEP")]
+    record("SITE", "STEP_VIEW_LITS", sl if len(sl) == len(P.SITE["STEP_VIEW_LITS"]) else None, "literals: %d" % len(sl))
+    isr = res["FUNC"].get("RTC_ISR")
+    vec = LOAD + 4 * (16 + 4)
+    record("SITE", "RTC_VEC", vec if isr is not None and tgt.u32(vec) == isr | 1 else None, "vector 20 (IRQ 4)")
     lt_ref = res["SITE"].get("LOCK_KEYS_REF")
     lt_fn = (tgt.u32(tgt.u32(lt_ref)) & ~1) if lt_ref else None
     record("FUNC", "LOCK_TOGGLE", lt_fn, "lockKeys[0].fn" if lt_fn else "not found")
@@ -935,7 +949,7 @@ def locate_all(ref, P, tgt):
     record("RAM", "TEMP_UNIT", t_unit, "FIELD_TAB[0x35].arg" if t_unit else "not found")
     dt_hm = tgt.u32(ft + 0x19 * 12 + 8) if ft else None
     record("RAM", "DT_HM", dt_hm, "FIELD_TAB[0x19].arg" if dt_hm else "not found")
-    for k in ("EE_WRITE", "DT_APPLY", "DT_SAVE", "IMU_READ", "IMU_SENS_EN", "FAST_OFF", "BZ_SET"):
+    for k in ("EE_WRITE", "DT_APPLY", "DT_SAVE", "IMU_READ", "IMU_SENS_EN", "FAST_OFF", "BZ_SET", "CLK_REQ", "CLK_REL", "WDT_KICK", "BLIT"):
         m, note = match_code(ref, tgt, P.FUNC[k], lengths=(32, 24, 16), pre=0)
         record("FUNC", k, m, note)
     bz = res["FUNC"].get("BZ_SET")
@@ -960,6 +974,71 @@ def locate_all(ref, P, tgt):
         h = tgt.find_named_obj(nm, 0)
         record("SITE", k, h[0] if len(h) == 1 else None, "named view hits=%d" % len(h))
 
+    # 1.7.3: Stealth (buzzer start of the sound player), step counter client, COMP bottom rows, pressure driver
+    for k in ("STEP_CL", "CS_ROWS_INIT"):
+        m, note = match_code(ref, tgt, P.FUNC[k], lengths=(32, 24, 16), pre=0)
+        record("FUNC", k, m, note)
+    m, note = match_code(ref, tgt, P.SITE["BL_SND_BZ"], lengths=(32, 24, 16), pre=8)
+    if m is not None and decode_bl(tgt, m) != res["FUNC"].get("BZ_START"):
+        m, note = None, "not bl BZ_START"
+    record("SITE", "BL_SND_BZ", m, note)
+    m, note = match_code(ref, tgt, P.SITE["COMP_ROWS_N"], lengths=(32, 24, 16), pre=8)
+    if m is not None and tgt.u16(m) != 0x2206:
+        m, note = None, "not movs r2,#6"
+    record("SITE", "COMP_ROWS_N", m, note)
+    tl, _, tn = transfer_literal(ref, tgt, P.SITE["COMP_ROWS_HIDE"])
+    record("SITE", "COMP_ROWS_HIDE", tl, tn)
+    for site, k, n in (("COMP_ROWS", "COMP_ROW", 6), ("COMPS_ROWS", "COMP_ROW_S", 5)):
+        val = res["RAM"].get(k)
+        cr = [r - 8 for r in tgt.find_u32_refs(val) if tgt.in_flash(tgt.u32(r - 8)) and tgt.u32(r - 4) == n] if val else []
+        record("SITE", site, cr[0] if len(cr) == 1 else None, "{list, %d, %s} hits=%d" % (n, k, len(cr)))
+    ci = res["FUNC"].get("CS_ROWS_INIT")
+    calls = [va for va in range(LOAD, LOAD + 0x40000, 2) if ci is not None and decode_bl(tgt, va) == ci]
+    record("SITE", "BL_CS_ROWS", calls if len(calls) == 3 else None, "bl CS_ROWS_INIT hits=%d" % len(calls))
+    vals = {t[1] for t in (transfer_literal(ref, tgt, lit) for lit in ref.find_u32_refs(P.DATA["PRES_DRV"]) if lit < 0x40000) if t[0] is not None}
+    record("DATA", "PRES_DRV", vals.pop() if len(vals) == 1 else None, "literals: %d values" % len(vals))
+
+    # 2.0.1: Stealth light, sunrise location, texts, bearing screen, 7 px font
+    def code_at(va):
+        for pre in (0, 8, 16, 24):
+            m, note = match_code(ref, tgt, va, lengths=(48, 32, 24, 16), pre=pre)
+            if m is not None:
+                return m, note
+        return None, "no unique sig match"
+    for k, fn in (("BL_COLOR", "COLOR_APPLY"), ("BL_RTW_LIGHT", "LIGHT_ON_TMR"), ("BL_GET_STR", "GET_STR"), ("BL_BLIT", "BLIT")):
+        vas = P.SITE[k] if isinstance(P.SITE[k], list) else [P.SITE[k]]
+        ms = [code_at(va)[0] for va in vas]
+        good = all(m is not None and decode_bl(tgt, m) == res["FUNC"].get(fn) for m in ms)
+        record("SITE", k, (ms if isinstance(P.SITE[k], list) else ms[0]) if good else None, "bl %s" % fn)
+    for k in ("SUN_LOC_LD", "SUN_DST_LD", "LANG_GET", "STOCK_LANG"):
+        m, note = code_at(P.SITE[k])
+        record("SITE", k, m, note)
+    # the screen is opened by the bearing code: its literal, then children, headings and keys hang from it
+    bv = {t[1] for t in (transfer_literal(ref, tgt, lit) for lit in ref.find_u32_refs(P.DATA["VIEW_BEARING"])) if t[0] is not None}
+    bv = bv.pop() if len(bv) == 1 else None
+    record("DATA", "VIEW_BEARING", bv, "literals of the bearing code")
+    lit, val, note = transfer_literal(ref, tgt, P.SITE["BRG_CONT_LIT"])
+    record("SITE", "BRG_CONT_LIT", lit, note)
+    record("SITE", "BRG_CONT", val, "from BRG_CONT_LIT")
+    row = [i for i in range(16) if ref.u32(ref.u32(P.DATA["VIEW_BEARING"] + 4) + 4 * i) == P.SITE["BRG_KEYS"]]
+    kv = tgt.u32(tgt.u32(bv + 4) + 4 * row[0]) if bv and row else None
+    good = kv and tgt.in_flash(kv) and tgt.u32(kv + 4) == ref.u32(P.SITE["BRG_KEYS"] + 4) and tgt.u32(tgt.u32(kv)) == res["FUNC"].get("BRG_UP", 0) | 1
+    record("SITE", "BRG_KEYS", kv if good else None, "handler of VIEW_BEARING")
+    glyphs = ref.raw(P.SITE["FONT0"], 64)
+    f0 = tgt.find_all(glyphs)
+    fp = tgt.find_u32_refs(f0[0]) if len(f0) == 1 else []
+    record("SITE", "FONT0", f0[0] if len(f0) == 1 else None, "glyphs hits=%d" % len(f0))
+    record("SITE", "FONT0_PTR", fp[0] if len(fp) == 1 else None, "pointer to FONT0 hits=%d" % len(fp))
+
+    # view stack: its literals, and the depth limit (a u8 7 in flash, next to VIEW_SP in the literal pools)
+    vs, vsp = res["RAM"].get("VIEW_STACK"), res["RAM"].get("VIEW_SP")
+    word = tgt.u32
+    words = range(LOAD, tgt.end - 3, 4)
+    lits = [va for va in words if vs is not None and word(va) == vs]
+    record("SITE", "VS_LITS", lits if len(lits) == 3 else None, "literals of VIEW_STACK: %d" % len(lits))
+    cand = [word(va - 4) for va in lits if word(va - 8) == vsp and tgt.in_flash(word(va - 4)) and tgt.raw(word(va - 4), 1) == b"\x07"]
+    lim = [va for va in words if cand and word(va) == cand[0]]
+    record("SITE", "VS_MAX_LITS", lim if len(lim) == 2 else None, "literals of the view stack limit: %d" % len(lim))
     return res, notes, missing
 
 

@@ -1,6 +1,6 @@
 # Corium Patches – Dokumentace a návod k portování
 
-> An English introduction to the build, the image format and porting is in [BUILDING.md](BUILDING.md).
+> An English introduction to the build, the image format and porting is in [BUILDING.md](BUILDING.md). What is known about the watch and the original firmware is in [FIRMWARE.md](FIRMWARE.md).
 
 Tento dokument popisuje kompletní architekturu a fungování všech firmware patchů projektu **Corium** pro hodinky **Suunto Core 2** (MCU Epson S1C31W74, ARM Cortex-M0+, Thumb).
 
@@ -20,10 +20,16 @@ Hlavním cílem je, aby při vydání nového oficiálního firmwaru (který bud
 | `patches/corium_e.s` | `Alti-baro → Memory`: záznam logu, Logbook, historie, řádek `Log` na ciferníku, karty EEPROM a RAM. |
 | `patches/corium_f.s` | Funkce 1.7.2: Compass Memory, Tilt 3D, řádky DIVE, Press O2, Sun compass, PIN memory. |
 | `patches/corium_g.s` | Funkce 1.7.2, druhá část: Storm sens., Hold time, Position fix, `Delete?`, obrazovka Storm alarm, uspání appek. |
+| `patches/corium_h.s` | Funkce 1.7.3: délka kroku, nabídka Batt counter, Var. line, Top line, Swatch time, Binary time, Metronome, Converter, Days until. |
+| `patches/corium_i.s` | Funkce 1.7.3 a 2.0.2: Stealth, Pool count, G-meter, Variometer, Sidereal, Sun & moon, Steps to go, siréna `Alarm`. |
+| `patches/corium_j.s` | Složky v `Settings` a `Apps`. |
+| `patches/corium_k.c`, `corium_k.s` | Od 2.0.1: město, deklinace, svátky, příliv, čeština, zámek azimutu se `Steps to go`. Výpočty v C (`gcc -Os`, `libgcc`), obrazovky a tabulky v assembleru. Adresy jdou do C přes `gen/kport.h`. |
+| `patches/kdata.py`, `patches/data/*.txt` | Čitelné databáze a jejich převod do `gen/kdata.c`, `gen/corium_cz.s` a českého fontu. Zdroj a licence dat jsou v prvním řádku souboru. |
 | `patches/gen/` | Generované soubory buildu: `port.inc` (všechny adresy jako `.equ`), `version.inc`, vykopírované tovární tabulky `*.bin` (viz 2.4) a `corium.o/.elf/.bin`. Needitovat ručně, do gitu nepatří. |
 | `patches/build_corium.py` | Build skript: vezme čistý originální `Application_*.bin` + port mapu, vykopíruje rozšiřované tabulky, přeloží `corium.s`, zapíše všechna patch sites (s kontrolou původní hodnoty!) a zapečetí výsledný `.bin`. |
 | `patches/find_anchors.py` | Portovací nástroj: porovná referenční FW (např. 1.14.2) s novým oficiálním FW a vygeneruje návrh nového `patches/port_<ver>.py`. |
 | `scripts/rebuild_application_zip.py` | Zabalí zapečetěný `Application-*.bin` do OTA `.zip` balíčku pro hodinky. |
+| `patches/check_handlers.py` | Kontrola obsluh tlačítek v hotovém obrazu (krok 4g), potřebuje balíček `capstone`. |
 | `scripts/validate_package.py` | Ověří OTA `.zip` proti všem pravidlům bootloaderu (délka, magic, `+0x24`, `+0x34`, CRC32 reziduum, pořadí položek). |
 | emulátor ([core2-emulator](https://github.com/kruzelaadam/core2-emulator), `web/`, `platform/`) | Renode model hodinek s PHP konzolí (`php -S 127.0.0.1:8765 -t web`, API `web/api.php`: `peek`, `poke`, `buttons`, `control runfor`, `snapshot` s LCD RAM, `monitor`). Používá se pro všechny testy v sekci 4. |
 
@@ -104,7 +110,7 @@ V 1.14.2 končí `.bss` na `0x20003AC4`, crash record zabírá prostor do `0x200
 | `FREE_RAM + 74` | `GE_SELI` | `u8` | Obecný editor druhu `2`: index aktuální položky select panelu |
 | `FREE_RAM + 75` | `FL_ON` | `u8` | Svítilna zapnutá |
 | `FREE_RAM + 76` | `FL_GUARD` | `u8` | `1` = `BACK` je ještě držený z podržení na ciferníku, jeho puštění svítilnu nezavře |
-| `FREE_RAM + 77` | `FL_A61` | `u8` | Uložená barva podsvícení (`LCOLOR`) po dobu svítilny |
+| `FREE_RAM + 77` | `FL_A61` | `u8` | Volné (dříve uložená barva po dobu svítilny) |
 | `FREE_RAM + 78..79` | `FL_SEC` | `u16` | Zbývající sekundy svítilny (`300` po zapnutí) |
 | `FREE_RAM + 80..81` | `APPS_CUR` | `u8[2]` | Kurzor menu `Apps` |
 | `FREE_RAM + 82` | `ABS_ON` | `u8` | Otevřené view `Abs. pres.` (každou sekundu se překreslí) |
@@ -171,11 +177,14 @@ V 1.14.2 končí `.bss` na `0x20003AC4`, crash record zabírá prostor do `0x200
 | `FREE_RAM + 438..535` | `BG_LOG` | `u16` ×49 | Vlastní záznam tlaku pro velký graf módu Baro (0,1 hPa) |
 | `FREE_RAM + 536..537` | `ATONE`, `AT_TON` | `u8` ×2 | `Tones → Alarm tone` (`0` Default .. `5`), ukázka: `1` naplánovaná, `2` hraje |
 | `FREE_RAM + 540..555` | `AT_NODE` | `u32` ×4 | Uzel soft timeru ukázky melodie |
-| `FREE_RAM + 556` | `ALR_ON` | `u8` | Spodní řádek výšky zapnul rychlé měření (`ALTI_ON`) |
+| `FREE_RAM + 556` | – | `u8` | Volné (do 2.0.2 `ALR_ON`) |
 | `FREE_RAM + 557` | `SPC_V` | `u8` | Hodnota pole `spcPanel` (renderer typu 8 ji zapisuje) |
 | `FREE_RAM + 558` | `IND_CUR` | `u8[2]` | Kurzor a posun menu `General → Indicators` |
 | `FREE_RAM + 137` | `TIND` | `u8` | `General → Timer ind.`: `0` On (zvonek bliká při stopkách / odpočtu), `1` Off |
-| `NX_RAM` = `0x2001D900` | — | 256 B | Blok funkcí 1.7.2 (`corium_f.s` do `+127`, `corium_g.s` `+128..156`, mapy v hlavičkách souborů), `boot_f` ho při každém startu nuluje |
+| `NX_RAM` = `0x2001D900` | — | 832 B | Blok funkcí 1.7.2 a 1.7.3 (`corium_f.s` do `+127`, `corium_g.s` `+128..167`, `corium_h.s` `+176..363`, `corium_i.s` `+512..803`, `corium_j.s` `+368..401`, mapy v hlavičkách souborů), `boot_f` ho při každém startu nuluje |
+| `NX_RAM + 368..401` | `J_CUR` | `u8[2]` ×17 | Kurzory složek `corium_j.s` |
+| `0x2001DC40..0x2001DC67` | `VIEW_STACK` | `view*` ×10 | Zásobník obrazovek přesunutý z `0x20003260` (továrně 7 míst). Leží mimo `NX_RAM`, protože první obrazovka se ukládá dřív, než ho `boot_f` nuluje |
+| `0x2001DC80..0x2001DD7F` | `KR` | 256 B | Blok 2.0.1, nuluje ho `early_init`. `0..207` struktura `K_` v `corium_k.c`; `240..243` potvrzení Bluetooth ve `Stealth`; `244..252` šipky prázdných pamětí a `Days until`; `253..255` položky `Top line` (`TLI`) |
 
 > **Pozor při portování:** `FREE_RAM` je jediná adresa, kterou `find_anchors.py` záměrně nechává jako `MANUAL`. Na novém firmwaru je nutné ověřit konec `.bss` a crash recordu, aby nedošlo ke kolizi s proměnnými firmwaru.
 
@@ -228,6 +237,17 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 | `0x280..0x2B2` | `IDS["EE_PIN"]` | `PIN memory` (10 × 5 B + checksum) | prázdné |
 | `0x2B4..0x2B5` | `IDS["EE_STORMS"]` | `Alti-baro → Storm sens.` (`STM_IX`, `u8`, `0..4` = 2–6 hPa) | `2` (4 hPa, tovární) |
 | `0x2B6..0x2B7` | `IDS["EE_HOLD"]` | `General → Hold time` (`HOLD_IX`, `u8`, `0..3` = 1,0 / 1,5 / 2,0 / 2,5 s) | `1` (1,5 s, tovární) |
+| `0x2B8..0x2BC` | `IDS["EE_TIDEH"]` | `Tide wave`: výška vody při známém přílivu a následném odlivu (`TD_HI`, `s16[2]`, cm) | `0, 0` (nenastaveno) |
+| `0x2BE..0x2BF` | `IDS["EE_STEPL"]` | `Step counter → Step length` (`STL`, `u8` cm, `0` = Off, `30..150`) | `75` |
+| `0x2C0..0x2C3` | `IDS["EE_BATCF"]` | `Batt counter` (`BCF`): `Al. thresh.` (měsíce, `0` = Off), `Maximum`, naposledy potvrzený měsíc | `12`, `16`, `0` |
+| `0x2C4..0x2C7` | `IDS["EE_VARL"]` | `Display → Var. line` (`VLI`, 3 položky `LI_*`) | vše `0` (Off) |
+| `0x2C8..0x2C9` | `IDS["EE_TOPL"]` | `Display → Top line` (`TLI`, položka `LI_*`) | `1` (Date) |
+| `0x2CA..0x2CE` | `IDS["EE_DAYS"]` | `Apps → Days until` (`DUV`: zapnuto, den, měsíc, rok − 2000) | vypnuto |
+| `0x2D0..0x2D1` | `IDS["EE_GO"]` | Od 2.0.1 nepoužité (vzdálenost `Steps to go` je jen v RAM) | `0` |
+| `0x2D2..0x2D3` | `IDS["EE_POOL"]` | `Apps → Pool counter`, délka bazénu (`PL_LEN`, m / yd, 10–200) | `25` |
+| `0x2D6..0x2E3` | `IDS["EE_K"]` | Blok `KR` 0..12 (13 B + checksum): město, město `Dual time`, přístav, zdroje polohy (východ, Měsíc, hvězdný čas), zdroj deklinace, `Name days`, jazyk, zdroj `Tide wave` | bez města, vše ručně, angličtina |
+| `0x2E4..0x2E6` | `IDS["EE_TOPX"]` | `Top line`, 2. a 3. položka cyklu (2 B + checksum) | `0` (Off) |
+| `0x2E8..0x2EF` | `EE_X` (`corium_k.s`) | Blok `KR` 220..226 (7 B + checksum): maska skrytých spodních řádků (`u32`), město hlavních hodin (`u16`), `Cycle speed` | vše zobrazeno, `Custom`, 3 s |
 | `0x228..0x229` | `IDS["EE_SNZC"]` | `Snooze rep.` (`SNZC`, `0..11`) | `11` (`12x`, tovární) |
 | `0x22A..0x22B` | `IDS["EE_TOFF"]` | `Temp offset` (`TOFF`, `0..20`) | `10` (`0 °C`) |
 | `0x22C..0x230` | `IDS["EE_AALT"]` | `Alt. alarm` (`AA_ON`, `AA_SIDE`, `AA_ALT`, 4 B + 1 B checksum) | vypnuto, `0x8000` |
@@ -635,6 +655,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
   - `AL_ON` (`0x20003A56`) = zapnutý aspoň jeden budík. Řídí ikonu zvonku a přihlášení továrního minutového pozorovatele.
   - `AL_HM` (`0x2000389E`) a `AL_FREQ` (`0x200038C3`) slouží editoru jako dočasné hodnoty. Při zvonění obsahují čas zvonícího budíku (zobrazuje ho obrazovka `Snooze?`).
 - **Jak funguje:**
+  - **Od 2.0.3 jsou `al_minute` a `al_dismiss` v C, viz 3.151.** Místa patchů zůstala stejná.
   - **Hlídání:** Tělo továrního minutového pozorovatele `FUNC["AL_MIN_OBS"]` (`0x279AA`) je nahrazeno skokem (`ldr r3,[pc,#4]; bx r3; nop; .word`) na `al_minute`. Ten projde 3 budíky. Když budík je zapnutý, sedí hodina a minuta a den `WEEKDAY` (`0x20003A4D`, `0` = Po) je v masce (`Once/Everyday` `0x7F`, `Weekdays` `0x1F`, `Weekend` `0x60`, `Custom` vlastní), nastaví `AL_FIRE` a `AL_HM` a spustí zvonění stejně jako tovární `AL_CHECK` (`AL_RING_BUSY` → `AL_RING_END`, `AL_RING_START`). Snooze (5 min × 12) zůstává tovární.
   - **Zrušení:** V handleru zrušení (`0x2D2A0`) je podmínka `opakování == Once` (`SITE["AL_DISMISS_BNE"]`, `bne`) nahrazena `nop` a `bl AL_OFF` (`SITE["BL_AL_OFF"]`) míří na `al_dismiss`. Ten vypne jen zvonící budík, a to jen pokud je `Once`, uloží ho a přepočítá `AL_ON`.
   - **`al_sync`:** Pokud se „aspoň jeden zapnutý“ liší od `AL_ON`, zavolá tovární přepínač `AL_TOGGLE` (`0x32090`), který přihlásí nebo odhlásí minutového pozorovatele. Pak `NOTIFY` polí `0x0C/0x0D` (zvonek).
@@ -693,7 +714,8 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
   - Šestý popisovač obecného editoru `{FADE, fdRec, 1, alWords, 0}` (`On / Off`, EEPROM `EE_FADE` `0x204`, výchozí `Off`).
   - Všechna 3 volání `LIGHT_UPD` (`LIGHT_ON`, `LIGHT_OFF`, `LIGHT_APPLY`, `SITE["BL_LIGHT_UPD"]`) vedou na `light_upd`. Při `Fade Off` skočí rovnou na tovární `LIGHT_UPD`.
   - **Rozsvícení:** `FOFF = 0`. Když PWM neběží, `FCUR = 0` a zavolá tovární `LIGHT_UPD` s dočasnou střídou `10`, aby spustil PWM i při jasu `100 %` (jinak by zvolil pin). Pak vrátí `LDUTY`.
-  - **Zhasnutí:** Když PWM běží a `FCUR > 0`, jen nastaví `FOFF = 1`. Jinak zavolá tovární vypnutí.
+  - **Plný jas (2.0.3):** Po náběhu na `20` při `LDUTY = 20` zavolá `fade_done` (1 s tik `c_tick`) tovární `LIGHT_UPD`, které zastaví PWM a nechá pin zapnutý. Procesor pak spí jako v originálu (dřív asi 290 tis. instrukcí/s po celou dobu svícení). Další `light_upd` při `LDUTY = 20` volá rovnou tovární kód, při nižší střídě naběhne PWM od `20`.
+  - **Zhasnutí:** Když světlo svítí (`LLIT`) a `FCUR > 0`, zavolá `PWM_START` (`0x2C6B6`, za běhu PWM nedělá nic) a nastaví `FOFF = 1`. Jinak zavolá tovární vypnutí.
   - Vektor `SITE["PWM_VEC"]` ukazuje na `fade_isr`, kopii továrního přerušení. LED porovnává s `FCUR` místo `LDUTY` (při `Fade Off` s `LDUTY`). Jednou za periodu PWM počítá `FCNT` a po `fadeDivTab[IOSCFQ]` periodách (≈ 50 ms, při 2 MHz 2 periody) posune `FCUR` o 1 k cíli (`LDUTY`, při `FOFF` k `0`). Po doběhu na `0` zavolá tovární `LIGHT_UPD`, které PWM i přerušení zastaví. Pokud se mezitím světlo znovu zapnulo, nic nevypne.
 - **Ověřeno v emulátoru:** jas `90 %` (`LDUTY 18`): náběh `0 → 18` za 0,9 s, po vypršení doběh `18 → 0` za 0,9 s, pak `PWM_RUN 0`, `LLIT 0`. `Fade Off`: tovární okamžité rozsvícení i zhasnutí.
 - **Dotčená místa (`port_1_14_2.py`):**
@@ -738,6 +760,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 ### 3.31 `Settings → General → Time-date → DST` (automatický letní / zimní čas)
 > Od 1.4.2 volba Off / EU / USA / Australia (3.71).
 
+- **Od 2.0.2 nahrazeno, viz 3.146.** Níže je původní řešení.
 - **Účel:** Automaticky přepínat letní a zimní čas podle pravidla EU (Česko): poslední neděle v březnu `02:00 → 03:00`, poslední neděle v říjnu `03:00 → 02:00`. Tovární firmware to neumí.
 - **Tovární chování:** Čas je čistě softwarový. RTC přerušení zvyšuje jen `RAWSEC` (`0x20003A87`). Hlavní smyčka (`0x27934`, každou sekundu) při přetečení sekund posune `TIME` (`0x2000016C`: rok `u16`, měsíc, den, hodina, minuta, sekunda) přes `0x2510C` a zavolá `TIME_DISPATCH(flags)` (`0x22BFC`: bit `0x10` minutové callbacky, `0x40` denní). Ciferník kreslí hodinu z pole `6` (12h panely) a čas z pole `7` (24h panel). Zápis hodiny do `TIME + 4` vydrží (ověřeno).
 - **Jak funguje:** `SITE["BL_TIME_DISPATCH"]` (`0x2797E`, `bl TIME_DISPATCH`) míří na `dst_main`, který po každém posunu času zavolá `dst_tick` (a `icons_tick`, viz 3.32) a pak tovární `TIME_DISPATCH`. Běží tedy v hlavní smyčce hned po změně času, ne v přerušení.
@@ -804,9 +827,9 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 - **Účel:** Svítilna: zelené podsvícení na plný výkon na 5 minut. Nahoře `"Flashlight"`, uprostřed odpočet `M:SS`, po vypršení se sama vypne.
 - **Tovární data:** Barvu podle které `LIGHT_UPD` (`0x2C70C`) nastaví `P0` bit `9` drží `LCOLOR` (`0x20003A61`, `1` červená, `0` zelená). Hlavní LED je `P0` bit `10`, `LIGHT_APPLY(100)` nastaví plnou střídu (`LDUTY = 20`, pin trvale sepnutý).
 - **Jak funguje:**
-  - `fl_enter` (`0x01`): při prvním vstupu uloží `LCOLOR` do `FL_A61`, nastaví `FL_SEC = 300`, `FL_SP = VIEW_SP`, `FL_ON = 1`. `fl_light` nastaví `LCOLOR = 0`, zastaví časovač podsvícení (`TIMER_STOP(light_tick)`, `LIGHT_CNT = 0`), `LIGHT_APPLY(100)` a `LIGHT_ON`.
+  - `fl_enter` (`0x01`): při prvním vstupu nastaví `FL_SEC = 300`, `FL_SP = VIEW_SP`, `FL_ON = 1`. `fl_light` nastaví `LCOLOR = 0`, zastaví časovač podsvícení (`TIMER_STOP(light_tick)`, `LIGHT_CNT = 0`), `LIGHT_APPLY(100)`, `LIGHT_ON` a `COLOR_APPLY(0)` (samotné `LCOLOR` se čte jen při rozsvícení, už svítící nebo dohasínající červená LED by zůstala). Svítilna je vždy zelená, i ve Stealth.
   - `fl_tick` (každou sekundu z `dst_main`): odečte `FL_SEC` a překreslí odpočet. Pokud mezitím někdo světlo zhasl nebo spustil jeho odpočet (např. tlačítko `Light`), zavolá znovu `fl_light`. Při `0`: je-li svítilna navrchu (`VIEW_SP = FL_SP`), `GO_BACK`, jinak (např. zvoní budík) jen `fl_off`.
-  - `fl_exit` (`0x04`) → `fl_off`: vrátí `LCOLOR`, `LIGHT_APPLY(LIGHT_LEVEL)`, `FL_ON = 0`. Pokud podsvícení svítilo už před otevřením (`FL_LIT`, uložené v `fl_enter` z `LIGHT_CNT`), zavolá `LIGHT_ON_TMR` a `LIGHT_SET_TIMEOUT` (timeout podle aktuální obrazovky, `light_dur_hook`), takže svítí dál s normálním odpočtem. Jinak `LIGHT_OFF`. (Do první verze 1.2.2 vždy `LIGHT_OFF`.)
+  - `fl_exit` (`0x04`) → `fl_off`: vrátí barvu z `LCOLOR_SET` přes `st_col` (po zhasnutí, aby dohasínala zeleně), `LIGHT_APPLY(LIGHT_LEVEL)`, `FL_ON = 0`. Pokud podsvícení svítilo už před otevřením (`FL_LIT`, uložené v `fl_enter` z `LIGHT_CNT`), zavolá `LIGHT_ON_TMR` a `LIGHT_SET_TIMEOUT` (timeout podle aktuální obrazovky, `light_dur_hook`), takže svítí dál s normálním odpočtem. Jinak `LIGHT_OFF`. (Do první verze 1.2.2 vždy `LIGHT_OFF`.)
   - **Podržení `BACK` na ciferníku:** `0x58` při `DOWN_HOLD = 0`, masce přesně `BACK` (`16`) a `SNZ_IDLE ≠ 0` (neběží snooze, jinak dlouhý `BACK` dál tovární zruší snooze) nastaví `DOWN_HOLD = 4` a spustí animaci. `0x5C` (dlouhý `BACK`) ve stavu `4` animaci zastaví, nastaví `FL_GUARD = 1`, otevře `flView` a událost dál nepředá. `0x59` (krátký `BACK`) animaci zastaví. Přidání `DOWN` přepne na `Update` (3.13).
   - `FL_GUARD`: puštění `BACK` po dlouhém stisku svítilnu nezavře (`fl_back` ho spolkne), další stisk `BACK` (`0x58`, `fl_press`) ochranu zruší a jeho puštění svítilnu zavře. `NEXT` ji zavře vždy.
   - Velké číslice (`STY_TPL_BIG_MID`) dvojtečku umí (`4:58`).
@@ -919,6 +942,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 - **Dotčená místa:** `SITE`: `IRQ_PWM_PRIO` (find_anchors: opcode `0x2103` a následující `0x200D`).
 
 ### 3.52 `Tools → Alarm → Nap alarm` (zdřímnutí)
+- **Od 2.0.3 počítá zbývající sekundy, viz 3.151.** `nap_tick`, `NAP_H/M` a popis konce zvonění níže jsou původní řešení.
 - **Účel:** Jednorázový budík za `15, 30, 45, 60, 90, 120, 150` nebo `180 min` od spuštění. Zvoní jako ostatní budíky (stejné `Snooze`, `Alarm light`), na obrazovce `Turn off?` je nahoře `Nap alarm`.
 - **Ovládání:** 4. položka menu `Alarm` (`alMenuItems`, počet `4`, string `STR_N+37` `"Nap alarm"`). Editor `napView` (`appNapAlarmView`): nahoře `Nap alarm`, uprostřed blikající `On / Off` (`UP/DOWN`), dole `at HH:MM`, když už běží. `NEXT` při `Off` zruší nastavený nap a vrátí se, při `On` přejde na délku: uprostřed `30 min` (`UP/DOWN` cyklicky), dole `at HH:MM` = kdy zazvoní. `NEXT` spustí (čas = teď + délka, na sekundu), uloží délku, pípne a vrátí se. `BACK` krok zpět / odchod bez změny. Čas dole je vždy 24h.
 - **Jak funguje:** `nap_tick` (každou sekundu z `dst_main`): při `NAP_ON = 1` a shodě hodiny a minuty s `NAP_H/M` a sekundě `≥ NAP_S` nastaví `NAP_ON = 2`, `AL_FIRE = 4` (`NAP_FIRE`), `AL_HM` = čas zazvonění a spustí zvonění jako `al_minute` (`AL_RING_BUSY` → `AL_RING_END`, `AL_RING_START`). Při `NAP_ON = 2` čeká na `SNZ_IDLE ≠ 0` (zvonění i snooze skončily: zrušení, `Turn off?`, konec opakování) a pak `NAP_ON = 0` + `al_sync`. `al_sync` počítá `NAP_ON` mezi zapnuté budíky (ikona zvonku). `al_dismiss` hodnoty `AL_FIRE ≥ 3` ignoruje. `al_title` při `AL_FIRE = 4` vypíše `Nap alarm`. `boot_b` po startu nastaví `NAP_ON = 0` (nap restart nepřežije) a načte `napRec` (`EE_NAP`, výchozí `30 min`).
@@ -945,6 +969,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 - **Účel:** Jednorázové pípnutí při dosažení nastavené výšky (stoupání i klesání). Jde úplně vypnout.
 - **Ovládání:** `aaView` (select panel `aaSel` na `AA_STEP`): krok `0` nahoře `Alt. alarm`, uprostřed `On / Off` (`UP/DOWN`), dole `at 186 m`, když je zapnutý. `NEXT` při `Off` vypne a uloží; při `On` přejde na výšku (velké číslice, `m`, `UP/DOWN` ±1, podržení ±10, rozsah `-500..9000`, výchozí aktuální výška). `NEXT` zapne: uloží cíl a stranu (`AA_SIDE` = aktuální výška ≥ cíl), pípne, zpět. `BACK` krok zpět / odchod.
 - **Jak funguje:** `aa_tick` (každou sekundu): při `AA_ON = 1` porovná `ALT_GET` s cílem; když se strana změní, `AA_ON = 0` (uloží), otevře `aaAlView` (`appAltAlarmAlertView`: nahoře `Alt. alarm`, uprostřed velká cílová výška, dole `Turn off?`, rámeček a šipky jako budík bez snooze) a `BEEP(aaPat "656565   ", 2, 30)`. Podsvícení podle `Time-date → Alarm light` (`ALLT`): `On` → svítí po celou dobu alarmu jako u budíku (`al_light`), po zavření doběhne normální timeout; `Off` → nesvítí. Libovolné tlačítko (`UP/DOWN/NEXT/BACK/Light`) alarm zavře (`SND_STOP`, `goBack`); `lock_view_cmp` view pustí i při zamčených tlačítkách. Hodnoty jsou vždy v metrech. Výška se mění jen v profilu `Altimeter` (v `Barometer` firmware výšku drží).
+- **Zastavení zvuku (2.0.3):** tovární `SND_STOP` (`0x2B59A`) jen ztlumí bzučák, jeho 100ms tik hraje melodii dál. S vypnutými tóny kláves tak alarm po zavření zněl dál. `snd_stop` proto volá i `SND_RESET` (`0x2B600`, prázdná melodie). Používá ho `Alt. alarm`, opakovaný odpočet, ukázka tónu budíku a `Stealth`.
 - **Ověřeno:** editor `Off → On → 186 m`, znovuotevření `On / at 186 m`; bez překročení ticho, po překročení (`AA_ALT` přepsán pod aktuální výšku) obrazovka `Alt. alarm` / `-1000` / `Turn off?`, `aaPat` (opakování 30) a `AA_ON 0`, `DOWN` zavře zpět na ciferník; `Alarm light On` → svítí celou dobu, po zavření zhasne, `Off` → nesvítí; `Off` v editoru → `AA_ON 0`, žádný zvuk.
 - **Dotčená místa:** `FUNC`: `ALT_GET`, `BEEP`, `SND_STOP`, `LIGHT_ON_TMR`; `RAM`: `ALLT`; `IDS`: `EE_AALT`.
 
@@ -1064,7 +1089,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
   - Uprostřed graf jedné periody vlny se 3×3 tečkou uprostřed: u první události je střed „teď“, při listování je střed na zvoleném přílivu nebo odlivu.
   - Dole `High 22:25` / `Low 16:12`.
   - `DOWN` další událost (až 60 dopředu, ~31 dní), `UP` zpět.
-  - `NEXT` otevře editor `High tide` (`tdEdView`): den → měsíc → hodina → minuta (`UP/DOWN`, dokola). Poslední `NEXT` uloží (`tdRec`, `EE_TIDE`), pípne a vrátí se. Rok se vezme letošní, a pokud by datum bylo v budoucnu, loňský. Bez reference je dole `Set: NEXT` a graf je rovná čára.
+  - `NEXT` otevře editor `High tide` (`tdEdView`): den → měsíc → hodina → minuta (`UP/DOWN`, dokola). Poslední `NEXT` uloží (`tdRec`, `EE_TIDE`), pípne a vrátí se. Rok se vezme letošní, a pokud by datum bylo v budoucnu, loňský. Bez reference je dole `NEXT: set` a graf je rovná čára.
 - **Model:** poloviční denní slapový cyklus M2 s periodou `745,24 min` (`TD_P = 74524` v 0,01 min) od zadaného přílivu.
   - `td_r` = fáze teď; `td_event(e)` = čas a typ `e`-té další události (`první + e × P/2`).
   - Výška křivky (`td_amp`) podle stáří Měsíce (synodický měsíc `42524 min`, nov 2000-01-06 18:14 + 1,5 dne zpoždění): `2` řádky při hluchém dutí až `6` při skočném (`cos(4π·fáze)`).
@@ -1080,7 +1105,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
   - reference 20.12.2026 10:00 → `TD_REF 14184600` (shoda s Pythonem);
   - ve 13:05 `Low 16:12` (tečka na klesající části);
   - `DOWN` → `High 22:25` (tečka na vrcholu), `DOWN` → `Mon 21.12.` / `Low 04:37`, `UP` zpět;
-  - bez reference `Set: NEXT`;
+  - bez reference `NEXT: set`;
   - zásobník po všech nových funkcích nejníž `0x200047A8`.
 - **Dotčená místa:** `IDS`: `EE_TIDE`; rozšířen `ring_draw_hook` (bez nového místa ve FW).
 - **Oprava (1.2.4, opravené vydání 21.12.):** tovární renderer typu `8` při každé aktualizaci pole zapisuje hodnotu pole na adresu `data + 12` (`0x43882 strb r5,[r0]`). V 1.2.4 tam byl ukazatel na konstantu ve flash (`tdZero`), takže hodinky po otevření `Tide wave` spadly na HardFault (PC `0x43882`, `0x5E554`). V emulátoru je flash zapisovatelná, proto se to tam neprojevilo. Teď je to bajt v RAM `TD_POS` (`FREE_RAM + 422`), který `boot_tide` a `td_enter` nulují. Test `t_flash.py` po projití všech nových funkcí porovná flash emulátoru s binárkou a hlásí 0 zapsaných bajtů.
@@ -1103,7 +1128,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 
 ### 3.69 `Tools → Countdown → Repeat` (opakovaný odpočet) (1.4.2)
 - **Ovládání:** v nastavení odpočtu podržení `UP` přepne Repeat (nadpis `Countdown` ↔ `Repeat`, pípnutí, `EE_CDRPT`). S Repeat odpočet v nule nezastaví, znovu nabije nastavený čas a běží dál. Zazvoní továrně a otevře `cdRpView` = obrazovka jako `Snooze?`: nahoře `Repeat?`, uprostřed zbývající čas, dole `No` / `Yes`. `Yes` (`DOWN`) = pokračuje, `No` (`BACK`) = odpočet zastaví. Bez odpovědi se opakuje nejvýš `Snooze rep.` + 1 krát (strop 12), pak se zastaví sám. Při držení `UP` se točí kolečko (jako jinde při dlouhém stisku). `cdRpView` je v `lock_view_cmp`, takže `Yes` / `No` fungují i se zamčenými klávesami.
-- **Jak funguje:** `cd_tstop_hook`, `cd_stop_hook`, `cd_reload_hook` nahrazují tři volání v nule (`BL_CD_TSTOP`, `BL_CD_STOP`, `BL_CD_RELOAD`); s Repeat přeskočí stop, překopírují `CD_SET` do `CD_REM` a otevřou `cdRpView`. Horní kontejner nastavení dostal vlastní seznam `cdUpList` (nadpis `T_FN`), klávesy `cdKeys` = `cd_up_press 0x40` (spustí kolečko, jen mimo úpravu času), `up_spin_stop 0x04`, `cd_up_long 0x44`, `cd_up 0x41` + tovární bez `0x41` (`gen/cd_keys.bin`); `cdUpList` obsahuje i panel kolečka `PNL_RING_IND`. `c_tick` každou sekundu překresluje čas v `cdRpView`.
+- **Jak funguje:** `cd_zero` nahrazuje tři volání v nule (`BL_CD_TSTOP`, `BL_CD_STOP`, `BL_CD_RELOAD`; do 2.0.2 tři samostatné háčky, viz 3.151); s Repeat přeskočí stop, překopírují `CD_SET` do `CD_REM` a otevřou `cdRpView`. Horní kontejner nastavení dostal vlastní seznam `cdUpList` (nadpis `T_FN`), klávesy `cdKeys` = `cd_up_press 0x40` (spustí kolečko, jen mimo úpravu času), `up_spin_stop 0x04`, `cd_up_long 0x44`, `cd_up 0x41` + tovární bez `0x41` (`gen/cd_keys.bin`); `cdUpList` obsahuje i panel kolečka `PNL_RING_IND`. `c_tick` každou sekundu překresluje čas v `cdRpView`.
 - **Ověřeno v emulátoru:** přepnutí, popup s `00:59` a nadpisem `Repeat?`, `Yes` běží dál, `No` zastaví (stav `04`), funguje i z ciferníku a se zamčenými klávesami; kolečko roste při držení `UP`.
 - **Dotčená místa:** `FUNC`: `CD_STOP`, `CD_RELOAD`, `CD_TICK`; `DATA`: `PNL_SNZ_YESNO`, `PNL_CD_UPPER`, `PNL_CD_TITLE`; `RAM`: `CD_SET`, `CD_REM`, `CD_EDIT`; `SITE`: `BL_CD_*`, `CD_KEYS_REF`; `IDS`: `STR_COUNTDOWN`, `EE_CDRPT`.
 
@@ -1133,7 +1158,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 - **Dotčená místa:** `DATA`: `AT_STOCK`; `RAM`: `SND_PAT`; `IDS`: `EE_ATONE`.
 
 ### 3.75 `General → Batt counter` (1.4.2)
-- **Ovládání:** položka `General` (obě varianty menu). Nahoře `Batt counter`, uprostřed počet měsíců od výměny baterie, dole `months (16)` (baterie vydrží zhruba 16 měsíců). Bez data `--` a `Set: NEXT`. `NEXT` otevře úpravu data výměny `den → měsíc → rok` (`UP/DOWN` dokola, nahoře `Changed`, dole `Day` / `Month` / `Year`); poslední `NEXT` uloží a pípne, `BACK` krok zpět.
+- **Ovládání:** položka `General` (obě varianty menu). Nahoře `Batt counter`, uprostřed počet měsíců od výměny baterie, dole `months (16)` (baterie vydrží zhruba 16 měsíců). Bez data `--` a `NEXT: set`. `NEXT` otevře úpravu data výměny `den → měsíc → rok` (`UP/DOWN` dokola, nahoře `Changed`, dole `Day` / `Month` / `Year`); poslední `NEXT` uloží a pípne, `BACK` krok zpět.
 - **Výpočet:** `(rok − rok0) × 12 + (měsíc − měsíc0)`, o 1 méně, pokud den v měsíci ještě nenastal; nikdy pod 0. Den se při uložení omezí délkou měsíce.
 - **Ověřeno v emulátoru:** 17. 9. 2025 → 21. 12. 2026 = `15`.
 - **Dotčená místa:** `IDS`: `EE_BATTC`.
@@ -1161,7 +1186,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 
 ### 3.79 Spodní řádek: tlak a výška (1.4.2)
 - **Tlak:** `prsView` = horní datum + `bpPanel` (tlak na hladině moře `1013.2 hPa` / `29.92 inHg`, stejný jako ve spodním řádku módu Baro, pole `0x38`).
-- **Výška:** `altView` ukazuje aktuální výšku `1234 m` / `4049 ft` (jednotka `ALT_UNIT`, `----` bez platné hodnoty). Rychlé měření (tlak + teplota po 1 s nebo 10 s jako v módu ALTI) běží jen, když je řádek vidět: `alt_tick` z `c_tick` volá `ALTI_ON`, jakmile je na ciferníku (`VIEW_SP = 0`, `modeIndex = 0`) zvolen `ALT_IDX`, a `ALTI_OFF`, jakmile není (v módech ALTI / BARO ho nechá, ty ho řídí samy). Hodnota se překresluje každou sekundu (`FIELD`).
+- **Výška:** `altView` ukazuje aktuální výšku `1234 m` / `4049 ft` (jednotka `ALT_UNIT`, `----` bez platné hodnoty). Od 2.0.3 `alt_tick` (z `c_tick`) změří tlak hned po zobrazení řádku dvakrát po sekundě (hodnota se vyhlazuje, první měření by po velké změně ukázalo jen část) a pak každých 10 s (`PRES_REQ`, `ALR_CNT`), bez ohledu na stisky. Rychlé měření `ALTI_ON` má jen mód ALTI a appky. `row_cb` po změření řádek překreslí (`FIELD`).
 - **Pořadí spodního řádku (`lrowOrd`):** sekundy, Dual time, Zulu, východ / západ, kroky, fáze měsíce, **další budík**, odpočet, stopky, baterie, datum, teplota, graf, **tlak**, **výška**.
 - **Ověřeno v emulátoru:** cyklení ve správném pořadí, `29.92 inHg`, `0 ft`, rychlé měření zapnuto jen na řádku výšky, přechod do ALTI / BARO a zpět.
 - **Dotčená místa:** `FUNC`: `ALTI_ON`, `ALTI_OFF`, `ALT_GET`; `RAM`: `ALT_UNIT`, `LROW_IDX`; `LOWER_*` (seznam spodního řádku).
@@ -1217,6 +1242,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 
 ### 3.92 Podsvícení nebliká do rytmu tónů (1.6.1)
 - Přerušení PWM podsvícení má prioritu 0 (`IRQ_PWM_PRIO`) a při běžícím PWM se nekalibruje ani nevypíná IOSC (`BL_IOSC_CAL`, `BL_IOSC_OFF`, `fast_off_hook`). V emulátoru ověřena jen nastavená priorita, blikání samotné lze potvrdit jen na hodinkách.
+- **Délka pípnutí (2.0.3):** tovární `bl IOSC_CAL` před každým tónem zdrží přerušení, z toho dřív plynula chyba: s běžícím PWM se vynechal, takže pípnutí `LIGHT` trvalo v emulátoru 80, 100 nebo 120 ms podle toho, jestli se světlo rozsvěcelo, svítilo nebo zhasínalo (originál vždy 100 ms). `tone_cal_hook` teď pro každý tón vrací `IOSC_HZ` změřené při startu (`0x2B480`), kmitočet IOSC se nastavuje jen jednou v `SystemInit`. Měření po posledním tónu (za `BZ_STOP`) je nespolehlivé, protože `BZ_STOP` oscilátor vypíná. Ověřeno 54 stisků: všechna pípnutí 100 ms.
 
 ### 3.93 Kolečko dlouhého stisku vždy od 3 hodin (1.7.2)
 - Tovární kruh i vlastní kruh zámku (`gl_start`) začínají na pozici 30 ze 120 (vpravo uprostřed), ve všech módech stejně.
@@ -1252,6 +1278,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 - **Pozor:** vybraná položka je `uxtb(kurzor + posun)`, posun bývá `0xFF`. Bez `uxtb` se spustí jiná akce.
 
 ### 3.102 `Compass → Tilt 3D` (1.7.2)
+- **Od 2.0.3 se učí i z malých náklonů a hlídá tovární automatickou kalibraci, viz 3.152.**
 - Tovární směr je plochý `atan2` z os X, Y (`HEAD_CALC`). `tilt_hook` při zapnuté volbě promítne magnetometr do vodorovné roviny podle akcelerometru.
 - Tovární kalibrace nezná posun osy Z, `tl_fit` ho průběžně dopočítává při naklánění. Než ho zná, je směr plochý. Uložení v `EE_TILTZ` při zastavení kompasu.
 - Akcelerometr běží jen s kompasem (`tilt_tick`). Když 12 hodin míří skoro kolmo, drží se poslední směr.
@@ -1310,7 +1337,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 - **Potvrzení:** `Repeat?` a `Bluetooth?` = `NEXT` ano, `BACK` ne (`DOWN` nic). Tovární `Snooze?` beze změny.
 - **Seznam PINů** jde dokola, `Memory → Alti-baro` má `UP` = novější.
 - **Uspání appek:** `IDLE` (u16, sekundy od posledního stisku) nuluje `hold_init1` při každém stisku. `app_tick` (první v `c_tick`) po 300 s vypne měření `Press O2`, `Boiling pt.` (`ALTI_OFF`) a `Level` (`lv_power`, časovač) a dole ukáže `Sleep`; libovolný stisk je do vteřiny zapne.
-- **Řádek výšky na ciferníku:** po 60 s bez stisku `row_slow` vypne `ALTI_FAST` a měří jednorázově přes `PRES_REQ` každých 10 s.
+- **Řádek výšky na ciferníku:** měří jednorázově přes `PRES_REQ`, viz 3.79.
 - **Šířka textů:** výšky od 10 000 (5 číslic) se tisknou bez mezery před jednotkou (`U_WIDE`, nastaví `mem_ucv`), `pnum32` tiskne i nad 65 535 (tovární `PRINT_NUM` je 16bitový). Výška kola v Logbooku od 10 000 je bez `+` (`lbStyBig` 38 px, sekundy od x 39).
 - **Alt. alarm po restartu:** `AA_SIDE = 2` (neznámá strana), `aa_tick` ji poprvé jen nastaví, takže ztráta reference nespustí falešný alarm.
 - `alt_tick` nevypne měření appce otevřené do vteřiny z ciferníku s řádkem výšky.
@@ -1327,7 +1354,7 @@ Tovární perzistentní nastavení (`PERS_LOAD` / `PERS_SAVE`) v 1.14.2 končí 
 - **Další budík ve spodním řádku** (`al_next`): bez spuštěného `Nap alarm` se přeskakoval i `Sunrise al.`. Řádek je select panel `almSel` podle `TIME_FMT`: 24 h drží střed pod časem, 12 h má širší pole x 14..49. Index `ALM_SELI` (`NX_RAM + 165`).
 - **`Time format`:** `clk_hm` píše `15:00` nebo `3:00pm`. Používá ho řádek dalšího budíku, `Nap alarm`, `Sunrise al.`, `Hourly beep` a `Tide wave`. Editor přílivu má `am/pm` ve spodním řádku. `Epoch time` a `Zulu time` zůstávají 24 h (UTC).
 - **`Units`:** `Storm dist.` km / mi (podle `Altitude`), `Abs. pres.` a `Storm sens.` hPa / inHg, `Sensitivity` m / ft, `Temp offset` °C / °F. Editory `ge_*` berou slova z tabulky `geAlt` (`slova, proměnná jednotky, slova pro hodnotu 1`). Uložený index ani výpočty se nemění.
-- **`Reset settings`:** `rst_hook` (`SITE["BL_RESET_YES"]`) přepíše EEPROM `0x1E0..0x2BF` hodnotou `0xFF` (kontrolní součet pak u žádné délky nesedí) a zruší `MEM_MAGIC`. Hodinky se asi za 5 s restartují a načtou výchozí hodnoty, prázdné logy i historii.
+- **`Reset settings`:** `rst_hook` (`SITE["BL_RESET_YES"]`) přepíše EEPROM `0x1E0..0x2FF` hodnotou `0xFF` (kontrolní součet pak u žádné délky nesedí) a zruší `MEM_MAGIC`. Hodinky se asi za 5 s restartují a načtou výchozí hodnoty, prázdné logy i historii.
 - **Zvonek bliká i při nahrávání logu** (`bell_cond`, `LR_ST == 1`), vypíná ho `Timer ind.`.
 - **Šipky:** `Tide wave` UP/DOWN/NEXT, `Storm dist.` NEXT, `Bluetooth?` NEXT a BACK. `Memory → Alti-baro` nemá NEXT.
 - **Názvy** jako v originálu (velké jen první písmeno): `Nap alarm`, `Epoch time`, `Sun compass`, `PIN memory`.
@@ -1396,7 +1423,7 @@ V `patches/port_X_Y_Z.py` projděte vše označené `None  # TODO` nebo `MANUAL`
   - `FREE_RAM` musí ležet nad nimi a pod spodkem `CSTACK` (počáteční `SP` je první slovo obrazu, v 1.14.2 `0x20004AE0`);
   - patche dnes potřebují **423 B** (`FREE_RAM + 0..422`, sekce 2.2);
   - po buildu změřte zásobník (krok 4c), rezerva má zůstat aspoň 1 KB.
-- **EEPROM (`IDS["EE_*"]`):** Corium používá `0x1E0..0x2B7` (sekce 2.3). Ověřte, že tovární perzistentní nastavení (`PERS_LOAD`/`PERS_SAVE`, v 1.14.2 do `0x1A1`) do tohoto rozsahu nezasahují. Jinak posuňte celý blok výš.
+- **EEPROM (`IDS["EE_*"]`):** Corium používá `0x1E0..0x2E6` (sekce 2.3). Ověřte, že tovární perzistentní nastavení (`PERS_LOAD`/`PERS_SAVE`, v 1.14.2 do `0x1A1`) do tohoto rozsahu nezasahují. Jinak posuňte celý blok výš.
 - **Nenalezené položky:** dohledejte je podle reference z pojmenovaných objektů a popisu „Dotčená místa“ v sekci 3. Pak přidejte pravidlo do `find_anchors.py` (sekce 5).
 - **Odchylka `BEEP_PAT`:** literál `'  1 1'` je v obrazu dvakrát. Ověřte ručně, že vybraný výskyt odpovídá vzoru tlačítkového pípnutí.
 
@@ -1473,6 +1500,211 @@ Flashovat výhradně flasherem 0.4.4. `BL1`, `BL2` a Bluetooth musí zůstat baj
 - `Raise sens.`, který v emulátoru otestovat nejde;
 - čitelnost spodních řádků.
 
+### 3.119 Tóny u všech voleb, `Tide wave` s výškami (1.7.2)
+- **Tone guides:** společné potvrzení voleb `ge_ok` po uložení přeskakovalo i `BEEP` (skok určený jen pro `rtw_sens_apply`), takže pípal jen `Raise sens.`. Teď pípne každá změněná volba. `at_exit` zastavuje přehrávač jen při ukázce (`AT_TON ≠ 0`), aby neuťal potvrzení u `Alarm tone`.
+- **Graf:** výška křivky je `2..5` řádků (dřív až 6). I s tečkou končí na řádku 22, řádek 23 patří lince módů.
+- **Ovládání:** krátký `NEXT` přepíná graf a výšky (`TD_PG`, `NX_RAM + 167`, zůstává do restartu), podržení `NEXT` (`0x54`, s kolečkem) otevře editor. Ten má navíc kroky `High tide` a `Low tide`: výška vody po 0,1 m / 0,1 ft (jednotka jako `Altitude`), držení zrychlí, rozsah −10 až 20 m, `Low` nejvýš jako `High`.
+- **Stránka výšek:** nahoře `Now 2.8m` (při události v jiný den datum), uprostřed výška zvolené události, dole `High 19:05`. Bez výšek `-.-` a `Hold NEXT`.
+- **Výpočet** (`td_level`, cm): `(High + Low)/2 + (High − Low)/2 · rng(t)/rng(ref) · cos(fáze)`, `rng` = 317 (hluché dutí) až 825 (skočné) podle Měsíce. Kosinus pro „teď“ se mezi položkami tabulky interpoluje.
+- **Uložení:** `tdhRec` (`EE_TIDEH`, `0x2B8..0x2BC`, `s16[2]` v cm), zápis jen při změně. Shodné hodnoty znamenají nenastaveno.
+- **Ověřeno v emulátoru:** tón po změně u všech vlastních voleb v `Settings` (sledováním `SND_PAT`), výšky proti výpočtu v Pythonu (m i ft, záporné), rozsah řádků grafu přes 34 událostí, 0 zápisů do flash, zásobník nejníž `0x200047B0`.
+
+### 3.120 Kroky v logu, délka kroku a vzdálenost (1.7.3)
+- **Účel:** `Settings → General → Step counter → Step length` (30–150 cm, krok 1, držení 10, pod 30 je `Off`; pro stopy ukazuje i palce). S délkou kroku se u kroků střídá po 2 s počet a vzdálenost (km / mi podle jednotky výšky).
+- **Log:** `lg_steps` přičítá každou sekundu rozdíl čítače `0x200035DC` do hlavičky záznamu (`LH_STEPS` `+56` `u32`, `LH_STL` `+55` délka kroku v době logu). Přechod přes půlnoc (čítač jde na 0) a pauza se nepočítají dvakrát. Log hloubky kroky nepočítá.
+- **Vypnutý krokoměr:** kroky se měří jen při běžícím logu výšky nebo v otevřeném `COMP` s nastaveným `Steps to go`. `st_power` (každou sekundu) zapne odběr kroků `STEP_CL(1)`, po zastavení logu nebo odchodu ho vypne. Se zapnutým krokoměrem do něj nesahá.
+- Délka kroku je jedna pro všechno: řádek kroků, log i `Steps to go`.
+- **Zobrazení:** v `ALTI` a `BARO` je při otevřeném logu devátý řádek (`lrStpV`), v `Logbook` stránka `Steps` za `Ascent`.
+- **Dotčená místa:** `SITE["STEP_VIEW"]`, `SITE["STEP_VIEW_LITS"]`, třetí položka `lowerList`, `ALTI_ROWS` / `BARO_ROWS` + 5 řádků.
+
+### 3.121 `Batt counter`: nabídka a upozornění (1.7.3)
+- `NEXT` otevře nabídku `Changed` (datum výměny), `Al. thresh.` (1–60 měsíců nebo `Off`) a `Maximum` (1–60).
+- `ba_tick` (1 s, jen na ciferníku a mimo zvonění): od nastaveného měsíce otevře `baView` `Replace battery soon` / `now` se zbývajícími měsíci do maxima. Zavře ji jen `BACK` (svítí šipka) i při zamčených klávesách. Potvrzený měsíc se uloží, další upozornění přijde až po dalším měsíci. Nové datum výměny potvrzení vynuluje.
+
+### 3.122 `Apps → Swatch time`, `Binary time` (1.7.3)
+- `Swatch time`: `@000..@999` z UTC + 1 h (BMT), setiny ve spodním řádku. Letní čas a `Default TZ` se odečtou stejně jako u `Zulu`.
+- `Binary time`: tři řádky H / M / S, šest sloupců 32, 16, 8, 4, 2, 1.
+
+### 3.123 `Apps → Metronome` (1.7.3)
+- `UP` / `DOWN` tempo, `NEXT` start / stop, odchod metronom vypne. Tempo zůstává v RAM.
+- Takt počítá přerušení RTC po 1/100 s (`rtc_isr` před `RTC_ISR`, vektor `SITE["RTC_VEC"]`): každý tik přičte bpm, po 6000 pípne 30 ms na 4096 Hz. Dlouhodobě nemá odchylku, jeden úder se liší nejvýš o 10 ms. Čítač RTC udržuje v chodu uzel soft timeru.
+- `BZ_TONE` + `BZ_START` / `BZ_STOP` mají stejné pořadí jako tovární přehrávač (`0x2B538`); rychlé hodiny si `BZ_START` drží sám. `SND_BUSY` má přednost: tón budíku nebo klávesy metronom nepřeruší.
+
+### 3.124 `Apps → Days until` (1.7.3)
+- `Off` / `On` a datum. Se zapnutou funkcí je ve spodním řádku `Days: 200d` (`DAY_IDX`), jinak se při cyklení přeskočí. V den události `0d`, potom záporné číslo.
+
+### 3.125 `Apps → Converter` (1.7.3)
+- `NEXT` veličina → z → na → číslice, `UP` / `DOWN` mění, `BACK` o krok zpět. 12 veličin, jednotky a koeficienty jsou v `UNITS` v `build_corium.py` (vznikne `gen/units.inc`).
+- Koeficient je šest číslic a exponent, násobí se po tisících bez ztráty (`cv_print`). Výsledek se vejde do 9 znaků, menší než dvě platné číslice nebo příliš velký přejde na `6.2e-4`.
+
+### 3.126 `Display → Var. line` (1.7.3)
+- Tři položky (`Line 1/3..3/3`, `Off` seznam ukončí), dole hned ukázka hodnoty. Na ciferníku je to samostatný řádek `VAR_IDX`: po přepnutí 2 s `Cycle`, potom každé 2 s další položka. Položky bez hodnoty (vypnutý budík, vypnutý `Days until`) se přeskočí, bez položek řádek při cyklení není.
+
+### 3.127 `Display → Top line` (1.7.3)
+- Výchozí `Date`. Jiná volba nahradí datum v `PNL_DATE_TOP`; dvouřádkové spodní řádky mají dál přednost. Datum se tím přesune do nabídky spodního řádku (`DAT_IDX`) a řádek se stejným obsahem jako horní se přeskakuje (`zu_hide`). `lrow_fix` po změně nastavení opustí řádek, který zmizel.
+- Teplota a tlak v horním i proměnném řádku čtou hodnotu, kterou hodinky už mají; interval měření a `Storm alarm` se nemění.
+
+### 3.128 `Stealth` (1.7.3)
+- **Účel:** ztlumí úplně všechno včetně budíku, odpočtu, `Storm alarm` a metronomu. Nastavení zvuků se nemění, po vypnutí platí jako předtím. Drží v RAM, po restartu je vypnutý.
+- **Ovládání:** podržení `UP` + `LIGHT` na ciferníku (`DOWN_HOLD = 7`, stejné kolečko) nebo `Settings → General → Stealth`. Změnu je nutné potvrdit (3.143). Zamčené klávesy zkratku nepustí.
+- **Jak funguje:** `st_bz` nahrazuje `bl BZ_START` v přehrávači (`SITE["BL_SND_BZ"]`), takže pípání proběhne bez bzučáku a zvonění, vibrace displeje i odkládání běží dál. Metronom kontroluje `ST_ON` v `rtc_isr`.
+- **Indikace:** tečka uprostřed ikony trendu tlaku (bod `{20,1}`) bliká po sekundě (`st_tick`).
+- **Zhasnutí tečky (2.0.3):** se skrytým trendem (`TR_V = 2`) nic bod `{20,1}` nepřekreslí, takže po vypnutí zůstal svítit. `st_done` ho proto smaže před otázkou, `ST_DOT` platí i na jiných obrazovkách a `st_cf_ok` volá `st_tick` až po návratu.
+
+### 3.129 `Compass → Steps to go` (1.7.3)
+- **Nastavení:** `Off`, 10–2500 m / yd po 10. V `COMP` přibude spodní řádek `Go 420 m`, a to i s uspaným kompasem (`cgList`, `csList`, filtry `cg_hide`, `cs_hide`). U cíle zazní tón a řádek ukazuje `Go done`.
+- **Počítání:** od otevření `COMP` do odchodu (`cg_tick`). Vzdálenost = kroky × `Step length`, bez nastavené délky 75 cm.
+
+### 3.130 `Apps → Pool counter` (1.7.3)
+- **Obrazovky:** nastavení délky (10–200 m / yd), `NEXT` start a stop, `UP` / `DOWN` opraví počet o ±1. Dole se střídá vzdálenost, čas, odpočinek a začátek–konec. Skončené plavání zůstává do restartu.
+- **Jen v aplikaci:** `pool_cb` (0,5 s) ukončí měření, jakmile `poolView` není v zásobníku obrazovek. `Auto exit` se na aplikaci nevztahuje.
+- **Počítání** (`pool_step`): obrátka = skok klouzavého průměru pole a součinu pole × zrychlení proti průměru v téže délce. Práh se učí mezi 12 a 25 µT. Odpočinek = 8 s bez pohybu.
+- **Spotřeba:** kompas po dobu měření běží na 6,25 Hz místo továrních 25 Hz (`MAG_CFG`, `mag_rate`), po konci se vrátí tovární hodnota. Pohybové čidlo běží v režimu krokoměru.
+- **Omezení:** prahy jsou ověřené jen simulací (`upool.py`: 5 chyb z 2304 délek), ne skutečným plaváním.
+
+### 3.131 `Apps → G-meter`, `Variometer` (1.7.3)
+- `G-meter`: přetížení po 0,1 s, dole minimum–maximum, `UP` / `DOWN` je vynuluje. Rozsah čidla je ±8 g.
+- `Variometer`: vlastní měření tlaku dvakrát za sekundu (`LR_OWN`, `Storm alarm` ani přepínání profilů ho nevidí), sklon přímky přes 8 hodnot, m/s nebo ft/min. `NEXT` zapíná pípání při stoupání.
+- Obě aplikace zastaví časovač i čidlo při každém odchodu (`0x04`), i když je překryje jiná obrazovka.
+
+### 3.132 `Apps → Sidereal`, `Sun & moon` (1.7.3)
+- `Sidereal`: místní hvězdný čas, `NEXT` Polárka (hodinový úhel, střídavě výška a azimut, značka na kruhu).
+- `Sun & moon`: dosavadní `Sun Compass` + `NEXT` Měsíc, obojí s výškou nad obzorem. Měsíc počítá zkrácená řada (`MOON_LON`, `MOON_LAT` v `build_corium.py`).
+- Potřebuje polohu z východu slunce a správné `Default TZ`. Proti knihovně `ephem` (1500 náhodných dat a míst): azimut Měsíce do 0,60°, výška do 0,23°, hvězdný čas do 2 s, Polárka do 0,06°.
+
+### 3.133 Ověření 1.7.3 v emulátoru
+- Převodník: 8240 převodů proti výpočtu v Pythonu (`cv_result` v Unicornu). Metronom: počet úderů a stav bzučáku. Kroky v logu včetně půlnoci. Uložení do EEPROM, restart a `Reset settings`, přechody mezi řádky.
+- `Stealth`: budík, metronom i tóny kláves bez jediného spuštění bzučáku; zapnutí zkratkou i z nabídky, odmítnutí při zamčených klávesách.
+- Vypnuté `Tone guides` ztiší všechny nové appky a nastavení.
+- Čidla a jejich frekvence se po odchodu z `Pool count`, `G-meter` a `Variometer` vrátí do továrního stavu (`BACK`, podržený `BACK`, budík přes aplikaci).
+- Krajní hodnoty: 9999 délek, přes 20 hodin měření, ±99,9 m/s, šířka ±89,9°, délka ±179,99°.
+- Náhodné stisky ve třech kolech bez restartu a bez chyby v zásobníku obrazovek, 0 zápisů do flash, zásobník nejníž `0x20004788`.
+
+### 3.134 Složky v `Settings` a `Apps`
+- **Účel:** kratší nabídky. Složky jsou v `corium_j.s` (makro `FOLDER`), seznamy hlavních nabídek v `corium.s` (`gen_items`, `td_items`, `disp_items`, `ab_items`, `cmp_items`, `appsItems`).
+
+| Nabídka | Obsah |
+|---|---|
+| `Apps` | `Clocks` (Epoch time, Swatch time, Binary time, Sidereal, Days until, Name day), `Outdoor` (Sun & moon, Position fix, Tide wave, Storm dist.), `Sensors` (Level, G-meter, Variometer, Press O2, Boiling pt.), `Counters` (Pool count, Tally, Metronome), `Utility` (Converter, PIN memory, Morse, Alarm) |
+| `General` | About, Update, Time-date, Sunrise, Language, Units, Step, `Buttons` (Auto-lock, Hold time, Auto exit), `Battery` (Batt counter, Indicators), Stealth, `System` (Reset settings, Developer) |
+| `Time-date` | Time, Date, `Zones` (Dual time, Zulu time), `Alarm opt.` (Snooze, Snooze rep., Alarm light), `Accuracy` (Calibr. RTC, TCXO RTC), Seconds ring |
+| `Display` | `Light` (Light button, Light color, Brightness, Duration, App light, Fade), `Raise wake` (Raise to wake, Raise sens.), `Watch face` (Top line, Var. line, Cycle speed, Bottom rows, Name days), Contrast |
+| `Alti-baro` | Memory, Reference, `Alarms` (Storm alarm, Storm sens., Alt. alarm), `Sensor` (Abs. pres., Temp offset, Sensitivity), Indicator |
+| `Compass` | Memory, Steps to go, Calibration, `Heading` (Declination, North, Tilt 3D), Mag. field, Sleep |
+
+- **Tovární položky** se kopírují z továrních seznamů podle pořadí. `FACTORY_ITEMS` v `build_corium.py` ověří jejich názvy, na novém firmwaru se build při změně pořadí zastaví.
+- **Zásobník obrazovek:** složka přidá úroveň a továrních 7 míst by nestačilo (plný zásobník novou obrazovku tiše neotevře, tedy ani budík). Build proto přesměruje 3 odkazy na zásobník (`SITE["VS_LITS"]`) a limit v `SITE["VS_MAX_LITS"]` zvýší ze 7 na 10. `stm_open` počítá s `VIEW_MAX`.
+- **Ověřeno:** průchod všemi položkami klávesami tam a zpět, budík nad 7. úrovní (`Zones → Dual time → výběr města`).
+
+### 3.135 Oprava dvou pádů na skutečných hodinkách (první dvě sestavení 1.7.3, 1.7.2)
+Obě chyby emulátor ukázal až s novými testy (krok 4d a 4e v sekci 5).
+- **Pád na ciferníku s datem nahoře, `PC 0x44168`, `R0 = 0xA`:** textový argument typu 9 (den v týdnu) čte 4 slova `{9, index, tabulka u16, počet}`, vlastní `wdArg` měl jen dvě. Tabulka tak byla cizí slovo na liché adrese a `ldrh` na Cortex-M0+ skončilo HardFaultem. `corium_h.s` teď používá celý tovární objekt (`WD_ARG`, build ho najde podle obsahu a ověří).
+- **Pád po flashi, `PC 0x30D86`, `LR 0x4244D`, `R0 = 0x72696170`:** RAM Coria (`FREE_RAM`, `NX_RAM`) neleží v `.bss`, takže v ní po bootloaderu nebo po pádu zůstává obsah. `boot_*` ji nulovaly až v posledním kroku načítání nastavení, ale ciferník se otevírá a při průvodci i skrývá dřív: select panel `trSel` (`TR_SELI`) pak četl položku mimo tabulku. Pád sám RAM nezmění, takže se opakoval při každém startu. `early_init` (`corium_f.s`) nahrazuje v reset kódu volání `SystemInit` (literál na `reset + 8`), zavolá ho a hned vynuluje `FREE_RAM` (672 B), `NX_RAM` a zásobník obrazovek. Logy a 10denní historie (`MEM_MAGIC`) se nemažou, mají vlastní kontrolu.
+- **Obrazovka pádu přežije i flash jiného firmwaru:** záznam leží v RAM (`0x20003AC4`) a smaže se až podržením všech pěti tlačítek (30 s) nebo restartem s vypnutím napájení. Originální firmware proto po flashi ukázal starý pád z Coria.
+- **Cesta do OTA, když hodinky padají:** podržet všechna tlačítka asi 15 s. Funguje v každé verzi, je to tovární kód.
+
+### 3.136 Databáze měst (2.0.1)
+- **Účel:** jedna volba v `Settings → General → Location → City` nastaví východ, Měsíc, hvězdný čas a `Home city` v `Dual time`. Každé z nich lze přepnout na vlastní polohu.
+- **Jak funguje:** `data/cities.txt` (asi 1200 měst, GeoNames, CC BY 4.0) je v obrazu zabalená po světadílech a zemích, výběr dělá `appLocationPickerView` (světadíl → země → město). `k_loc` vrací polohu pro každého odběratele, letní čas počítá `k_dst` podle regionu. Uložený je jen index města.
+- **Ověřeno:** letní čas 7 regionů proti `tzdata` 2026–2028 bez chyby; Praha 8. 6. východ 4:55, západ 21:07.
+
+### 3.137 Automatická deklinace (2.0.1)
+- **Účel:** `Compass → Heading → Declination`: `Manual` (tovární editor) nebo `Database`, zobrazí hodnotu a `to 2029`.
+- **Jak funguje:** `k_wmm` počítá World Magnetic Model 2025 z města, nadmořské výšky a data v celých číslech, výsledek drží `dval`. Přepočítá se jen při změně měsíce nebo města (`dkey`). **Pozor:** má 730 tisíc instrukcí a hodinky v klidu běží na 32 kHz, trval by asi 30 s a watchdog (8 s) by je restartoval. Proto si `k_decl` půjčí rychlé hodiny (`CLK_REQ` / `CLK_REL`) a `k_wmm` watchdog obnovuje (`WDT_KICK`).
+- **Ověřeno:** 100 oficiálních testovacích hodnot, největší odchylka 0,05°.
+
+### 3.138 České svátky a jmeniny (2.0.1)
+- **Účel:** položka `Name day` pro `Top line` i `Var. line` v každém jazyce, zapíná `Display → Watch face → Name days`. Na ciferníku má i vlastní spodní řádek `NAM_IDX` (`appNameDayLowerView`), přeskočí se při vypnutých `Name days`, bez jména a když ho už ukazuje horní řádek.
+- **Ověřeno:** všechny dny let 2026, 2028 a 2035 včetně Velikonoc.
+
+### 3.139 Databáze přílivů (2.0.1)
+- **Účel:** `Tide wave` umí 200 přístavů. Podržený `NEXT` vybere `Manual` nebo přístav.
+- **Jak funguje:** 15 složek z TICON-4 (CC BY 4.0). Fáze `ph` a amplitudy `am` platí pro minutu `t0`, vrcholy hledá `k_td_event` od poslední otočky.
+- **Ověřeno:** největší odchylka od plného výpočtu 4,8 cm (Bristol), vrcholy se střídají.
+
+### 3.140 Čeština (2.0.1)
+- **Jak funguje:** `hk_str` a `ae_puts` hledají anglický text v tabulce `gen/corium_cz.s` (`cz_map`), písmena s diakritikou jsou v `kFont`. Překlady jsou v `data/czech.txt`. `kdata.py` vypíše příliš široké texty, texty bez překladu jsou v `gen/cz_missing.txt`.
+
+- Tovární firmware má vlastní proměnnou jazyka, která překládá jen slovo pro kalibraci (`Calibración` a podobně). `SITE["STOCK_LANG"]` (`movs r5, #0`) ji drží na angličtině, o češtinu se stará jen Corium.
+
+### 3.141 Zámek azimutu a `Steps to go` (2.0.1)
+- **Účel:** na zamčeném azimutu `DOWN` prochází azimut, `Steps to go`, výšku, tlak, teplotu a kroky, zámek zůstává. Podržený `UP` zamkne aktuální směr a začne počítat znovu, `UP` odemkne.
+- **Jak funguje:** kopie obrazovky azimutu (`brgCont`, `brgSel`). Kroky počítá `k_go_tick` jen při otevřeném COMP. Tovární firmware při návratu a po uspání zámek zahodil (kód klávesy `3` v `CS_WAKE`), `k_brg_wake` na `0x2E054` ho proto před `CS_CALASK` vynuluje a tovární cesta zámek sama obnoví. Vzdálenost a zámek jsou jen v RAM.
+- **Rozsah:** 10–990 m po 10 m, dál 1,0–99,9 km po 100 m (nebo yd a mi).
+
+### 3.142 `Top line → Cycle` (2.0.1)
+- **Jak funguje:** obě položky počítá `cyc_item` z hodin: `k_turn mod n` (délka střídání je `Cycle speed`). Horní i spodní řádek se tak přepnou ve stejném tiku. Texty se překreslí jen při změně otisku (`hv`, `ht`, `hs`).
+
+### 3.143 `Stealth` (2.0.1)
+- Zkratka `UP + LIGHT` i volba v menu se ptají na potvrzení při zapnutí i vypnutí (`stCfView`, od 2.0.3): nadpis `st_cf_t` ukáže `Stealth on?` nebo `Stealth off?`, spodní řádek `st_cf_r` střídá `No sounds` / `No alarms`, při vypínání `Sounds on`. `DOWN` nebo `NEXT` potvrdí (`st_cf_ok`), `BACK` nic nemění. Podsvícení je červené (`st_col` na `BL_COLOR`), uložená barva `LCOLOR_SET` se nemění a po vypnutí se vrátí. `st_light` nepustí rozsvícení od budíků a událostí. `appBtConfirmView` ukáže `BT is off`.
+- **Ověřeno:** budík ve `Stealth` bez bzučáku i světla, po vypnutí shodné nastavení.
+
+### 3.146 Hlavní hodiny podle města a letní čas (2.0.2)
+- **Účel:** `Settings → General → Location → Time` nahrazuje `Default TZ` a `DST`: `Custom` (UTC, pak pravidlo letního času), `By city` (pásmo města z `City`) nebo světadíl → země → město (`pkZView`, druh 3 v `k_pk_*`). Volba posune hlavní hodiny o rozdíl pásem (`zone_apply`).
+- **Stav:** `hz` je město hodin (`0xFFFE` podle `City`, `0xFFFF` Custom), `k_home` z něj plní `DEF_TZ` a `hreg` (7 oblastí letního času z `dstR`). `zu_off` = `DEF_TZ` + letní hodina (`DST_ST`) + `mis`.
+- **Letní čas:** `k_dst_tick` nahrazuje `dst_tick` ze 3.31. Stav počítá jednou za minutu z UTC (`dst_at`), takže se opakovaná hodina nikdy nesplete. Hodinu posune jen při běžném chodu, po ruční změně času stav jen převezme.
+- **Synchronizace:** mobil posílá UTC v sekundách, pásmo v minutách a příznak letního času (`TIME_SYNC`, volání `BL_TIME_SYNC`). `sync_hook` nechá hodiny nastavit a `k_sync` podle skutečného posunu upraví jen `DST_ST` a `mis`. Hodina, která už v čase je, se nepřičte znovu. `mis` je rozdíl, když je mobil v jiném pásmu než volba `Time`: `Zulu`, `Dual time` a slunce sedí i tak a změna času domova hodinami nehne.
+- **Východ a západ** jsou v čase hodinek (`k_loc` dává výpočtu pásmo `zu_off / 15`), sedí tedy i `Sun compass` a `Sunrise al.` s městem v jiném pásmu. `hk_sun_hm` vrátí čas přes půlnoc do 0–24 h (tovární kód psal `26:07`). Změna města smaže časy slunce z mobilu (`SUN_PHONE_CLR`).
+- **Ověřeno:** přeložený kód proti `tzdata`: 10 pásem, všechny změny 2026–2028 bez mobilu, s náhodnou synchronizací a se synchronizací kolem změny (48 360 kontrol), cesta Praha → Phnom Penh → New York a zpět v obou pořadích (5 040 kontrol), bez chyby.
+
+### 3.147 `Cycle speed`, `Bottom rows`, `Apps → Clocks → Name day` (2.0.2)
+- **`Cycle speed`:** 1–10 s, `k_turn` počítá číslo střídání z hodin. Řídí `Top line`, `Var. line` i střídání kroků a vzdálenosti.
+- **`Bottom rows`:** nahoře pořadí `1/20`, uprostřed řádek (`rowNames`, pořadí `lrowOrd`), dole `On` / `Off`, `NEXT` přepíná. Bit v `K.mask` čte `zu_hide`, položky `Var. line` a `Top line` se nemění. Poslední zapnutý řádek vypnout nejde. Zapíše se jednou při odchodu z obrazovky.
+- **`Name day`:** `UP` / `DOWN` jiný den, `NEXT` dnešek. Funguje i při vypnutých `Name days`.
+
+### 3.148 Místo ve flash (2.0.2)
+- Build se zastaví, když obraz přesáhne tovární data na `0x7DC00`. 2.0.3 končí na `0x7DBEA`, volných je 22 B. Názvy panelů (`nm…` mimo views) jsou prázdné, slouží jen ladění.
+- `str_render` a `sr_render` tiskly text přímo. Jdou teď přes `ae_puts`, jinak by zůstal anglicky (`Always` v `Seconds ring`, `sec`, `Turn off?`).
+
+### 3.149 Ikona zvonku podle dne zvonění (2.0.2)
+- **Účel:** Zvonek svítí, jen když některý budík zazvoní ještě dnes nebo zítra (kalendářní dny). Dřív svítil při jakémkoli zapnutém budíku.
+- **Jak funguje:** `al_next` vrací v `r1` i čas nejbližšího zvonění v minutách od poslední půlnoci, `bell_get` ho porovná s `2880`. Počítá i `Nap alarm` a `Sunrise al.` (ten zvoní denně, takže s ním zvonek svítí pořád). Při zvonění a odložení svítí vždy, blikání kvůli stopkám, odpočtu a logu je beze změny. `al_minute` ikonu každou minutu obnoví.
+- **Ověřeno:** 1 500 náhodných kombinací proti modelu, v emulátoru pixel ikony: budík v pondělí 7:00 → sobota ne, neděle ano, pondělí 6:00 ano, 12:00 ne.
+
+### 3.150 `Apps → Utility → Alarm` (2.0.2)
+- **Účel:** Siréna, která upozorní lidi v okolí.
+- **Ovládání:** `acView` se ptá `Start?`, spustí jen `DOWN` (`Yes`). `NEXT` tu schválně nic nedělá, aby ji nespustil dvojí stisk v menu. `afView` běží, dokud ji `BACK` nezavře, bez časového limitu.
+- **Jak funguje:** `af_cb` (soft timer, 0,1 s, `I_NODE`) hraje nepřetržitě náhodné tóny 2,5–4,5 kHz (`BZ_TONE`). `BZ_START` volá jen při `BZ_ON = 0`: u běžícího bzučáku by vypnul jeho napájecí piny (P54–P56) a nastalo by ticho, takhle první vydání po jednom tónu ztichlo a bliká podsvícením 2,5× za sekundu. `af_enter` si uloží `VOL` a `FADE` do RAM sdílené s variometrem a nastaví hlasitost `10`, `Fade Off`, jas `100` a červenou. `af_exit` vše vrátí (světlo přes `fl_off`), do EEPROM se nic nezapisuje. Zní a svítí i ve `Stealth`.
+- **Budík přes sirénu:** otevřená obrazovka budíku sirénu pozastaví, po zavření pokračuje. `al_light` nastaví `AF_RING`, `af_exit` pak budíku znovu rozsvítí.
+- **Ověřeno v emulátoru:** `BACK`, dlouhý `BACK`, budík navrchu, odložený budík na pozadí, `Stealth`, `LIGHT` za běhu: po odchodu ticho a tma, `Fade`, hlasitost, jas i barva shodné s hodnotami před spuštěním. Skutečná hlasitost ověřena není.
+
+### 3.151 Souběh budíků a změna času (2.0.3)
+- **Důvod:** v 2.0.2 zazvonil při shodné minutě jen první budík, `Once` se u zbylých nevypnul, budík v minutách 2:00–2:59 při jarní změně nezazvonil, na podzim zvonil dvakrát a `Nap alarm` se přes změnu času posunul o hodinu.
+- **Jak funguje:** logika je v `corium_k.c`, část alarms. `K.alp` je maska budíků, které zvoní nebo jsou odložené. `al_minute` do ní přidá všechny, které v dané minutě patří zazvonit, `al_dismiss` je uzavře najednou a vypne jen ty s `Once`.
+- **Změna času:** `al_dst` pozná změnu z `dst_at` bez uloženého stavu. Na jaře zazvoní budíky z přeskočené hodiny ve 3:00, na podzim se v opakované hodině nezvoní podruhé. Budík `Once` nastavený až v opakované hodině zazvoní.
+- **`Nap alarm`:** `NAP_REM` jsou zbývající sekundy (`k_nap_tick`), takže na čase hodin nezávisí. Zobrazený čas `at HH:MM` počítá `k_nap_min`.
+- **`Sunrise al.`** má vlastní hodnotu `AL_FIRE = 5` a nadpis (dřív zvonil pod nadpisem `Nap alarm`).
+- **Odpočet a budík zároveň:** tovární konec odpočtu pustí `BEEP` přes hrající budík, který pak zůstal na obrazovce potichu. `cd_zero` (`BL_CD_TSTOP`) nahrazuje tři háčky konce odpočtu a při zvonícím budíku (`al_up`) pípání i dotaz `Repeat?` přeskočí.
+- **Druhý budík během zvonění:** tovární kód otevřel obrazovku budíku podruhé a po potvrzení zůstala jedna tichá navíc. `snz_open` při zvonící obrazovce jen překreslí čas a název.
+- **`Alt. alarm` a budík zároveň:** `aa_tick` čeká, dokud běží správce upozornění (`ALERT_RUN`), jeho poslední sekundový krok totiž smaže jakýkoli zvuk. Dřív budík umlčel, nebo těsně po jeho potvrzení zůstal sám potichu.
+- **Ověřeno proti nezávislému modelu** (`zoneinfo`): 2,2 milionu minut v pásmech Praha, New York, Dublin a Sydney s náhodnými budíky kolem změn času, 8 057 zvonění bez rozdílu. Nerozlišitelný zůstává jen restart přímo v opakované hodině.
+- **Ověřeno v emulátoru** s náhodným obsahem RAM a hlídáním zarovnání: víc budíků ve stejné minutě, další budík během odložení, `Nap` a budík v obou pořadích, jaro a podzim v Evropě i USA, posun hodin o 8 h, půlnoc, mobil v jiném pásmu.
+
+### 3.152 `Tilt 3D`: učení a tovární automatická kalibrace (2.0.3)
+- **Učení:** `tl_fit` má dvě úrovně (`TL_ZOK` 0 neznámý, 1 přesný, 2 hrubý posun osy z). Hrubý stačí odhadnout z náklonu kolem 20° (`TL_WMIN`), přesný ho nahradí, jakmile je dat dost (`TL_WFINE`).
+- **Automatická kalibrace:** tovární kód při běhu kompasu doladí posun X a Y z náhodných pohybů a náklon při chůzi ho kazil. `tilt_acal` (`SITE["MAG_ACAL"]`, `0x33618`) krok zahodí, když je `Tilt 3D` zapnutý a hodinky jsou nakloněné přes 5° nebo v pohybu. S vypnutým `Tilt 3D` je chování tovární.
+- **Ověřeno** simulací s přeloženým kódem: náklon při chůzi 15° (směrodatná odchylka) dá střední chybu 3° místo 49°, 8° dá 3° místo 21°, 3° dá 6° místo 9°. Osy akcelerometru je nutné potvrdit na hodinkách.
+
+### 3.153 Úklid a sjednocení (2.0.3)
+- Hodnoty v editorech jsou ve stejné výšce jako v továrních (`nxStyMid`, dřív o 3 body výš).
+- Řádek `Steps to go` u uspaného kompasu: tovární přepínač `0x2E178` filtr řádků nečte, řádek se proto ukazoval i při vypnuté volbě. `cs_rows_hook` teď nastaví počet řádků podle `K_GO`.
+- Stejné texty jsou v obraze jednou (`.equ` v `corium_k.s`). Text, který má jiný český překlad než jeho dvojník, musí mít vlastní kopii (`afStr`).
+- Texty: `NEXT: set`, česky `Alarmy`, `Krokoměr`, `Cíl splněn`, `Ub. srpek`.
+
+### 3.154 Měření spotřeby v klidu (2.0.3)
+- **Past:** emulované Bluetooth drží požadavek na rychlé hodiny (`0x20003AB4`), firmware proto nikdy nezastaví milisekundový tik a 93 % naměřených instrukcí (`238 000/s`) jsou jen probuzení. Před měřením je nutné zapsat `0x20003AB4 = 0`, firmware pak sám přejde na `OSC1`.
+- **Ciferník se sekundami:** tovární `15 500`, 2.0.2 i 2.0.3 `16 300` instrukcí za sekundu (+5 %). Spodní řádek bez sekund `11 300`.
+- **Výška ve spodním řádku:** do 2.0.2 první 1,5 minuty po stisku 45 až 79 tisíc (měření po 1 s). Od 2.0.3 stále `11 400` s krátkou špičkou každých 10 s.
+- **Blikání ikony** (odložený budík, stopky, odpočet, podsvícení) přidá asi `11 000`, v továrním firmwaru stejně.
+- Jde o práci procesoru, ne o proud. Odběr senzorů, displeje, podsvícení a bzučáku emulátor neumí.
+
+### 3.145 Rychlejší kreslení (2.0.1)
+- `k_blit` nahrazuje tovární `BLIT` (`SITE["BL_BLIT"]`), který zabral polovinu času každého textu. Výsledek je bajt po bajtu stejný (100 000 náhodných vstupů proti originálu v Unicornu), neobvyklé šířky přes 32 bitů dál kreslí originál. Řádek kroků se překreslí jen při změně textu, kroky a vzdálenost se střídají po 3 s jako `Cycle`.
+- České popisky vedle čísel hlídá `row_check` v `kdata.py`: s nejdelším číslem se musí vejít do 49 bodů, tovární popisky ve vlastním poli (`Alti`, `baro`, `ref.`) nesmí být širší než anglické.
+
+### 3.144 Kontrola jmen v mapě adres (2.0.1)
+- Slovníky `port_<ver>.py` se pro zdrojové kódy slučují. Stejné jméno s jinou hodnotou by tiše přepsalo adresu (`CS_CAL` jako funkce i proměnná poslalo při vývoji kód do RAM), build se proto při takové kolizi zastaví.
+
 ---
 
 ## 5. Pravidla pro přidávání budoucích patchů
@@ -1482,7 +1714,7 @@ Při každé další úpravě firmwaru dodržte tento postup, aby portovatelnost
 1. **Žádné hardcoded adresy v `corium.s` / `corium_b.s`:** Každá adresa funkce, struktury, RAM nebo patch site patří do `port_<ver>.py` a do kódu se dostane přes `gen/port.inc`. Adresy, které lze odvodit z továrních dat (potomci view, tabulky kláves, seznamy panelů), ať odvozuje `build_corium.py` s `assert` na očekávanou strukturu (vzor: stopky ve 3.65).
 2. **Bezpečné zápisy v `build_corium.py`:** Každé patch site zapisujte přes `img.put` / `img.put16` / `img.putraw` / `img.putbl` s kontrolou původní hodnoty.
 3. **Alokace RAM a EEPROM:** Nové proměnné přidávejte sekvenčně za konec tabulek v sekcích 2.2 a 2.3 a zapište je do tabulek.
-   - `FREE_RAM` leží na spodku zásobníku a po resetu **není vynulovaná**: každou proměnnou inicializujte v některé `boot_*` funkci volané z `load_hook`.
+   - `FREE_RAM` leží na spodku zásobníku a po resetu **není vynulovaná**: každou proměnnou inicializujte v některé `boot_*` funkci volané z `load_hook`. Nuluje ji `early_init` hned v reset kódu; blok nové proměnné musí ležet v jeho rozsahu (`FR_SIZE`, `NX_SIZE`).
    - `s32` zarovnávejte na 4 B.
    - Každý perzistentní záznam (`persObj {size, ram, default, ee}`) zabírá `size + 1` B (checksum). Po `persLoad` hodnoty vždy ověřte a nesmyslné nahraďte výchozími.
 4. **Nic, co firmware zapisuje, nesmí ukazovat do flash:** data panelů s proměnnou (select panel: index a hodnota; panel typu `8`: `data + 12`; editory) musí ukazovat do RAM. Před vydáním vždy proveďte kontrolu zápisů do flash (krok 4b).
@@ -1499,6 +1731,14 @@ Při každé další úpravě firmwaru dodržte tento postup, aby portovatelnost
 8. **Klávesy view:** vstupní klávesa `0x01` může přijít víckrát, proto z ní neodvozujte vlastnictví zdrojů. Úklid dělejte v `0x04` (odchod) nebo v `BACK`.
 9. **Rozšíření `find_anchors.py`:** Pokud nový patch přidá klíče do `port_<ver>.py`, přidejte pro ně vyhledávací pravidlo a ověřte `--verify-port 1_14_2`.
 10. **Aktualizace `Patches.md`:** Přidejte novou podsekci do sekce 3 (*Účel / Jak funguje / Ověřeno / Dotčená místa*) a doplňte tabulky 2.2, 2.3 a 2.4.
+
+**d) Přísný přístup do paměti (povinné):** Renode nezarovnané čtení ani čtení mimo paměť nehlásí, skutečný Cortex-M0+ spadne. `scripts/strict_memory.cs` v repozitáři [core2-emulator](https://github.com/kruzelaadam/core2-emulator) je rozšíření monitoru: po načtení platformy `include @scripts/strict_memory.cs` a `sysbus.cpu StrictMem "<soubor>"`. Do souboru zapíše každé místo `UNALIGNED`, `NOMEM` nebo `FLASHWRITE`. Celý průchod menu, aplikací a všech spodních řádků musí skončit jen řádkem `alive`. Emulace je s ním několikrát pomalejší.
+
+**f) Dlouhá práce na pomalých hodinách (povinné):** emulátor provádí na 32 kHz asi 30× víc kódu než čip, takže dlouhý výpočet v pozadí neukáže. Měřte instrukce od probuzení po uspání, obnovu watchdogu (`WDT_KICK`) nebo `CLK_REQ`. Nad 150 tisíc hrozí restart, nad 30 tisíc viditelné zpoždění.
+
+**g) Obsluhy tlačítek (povinné):** `python patches/check_handlers.py Application.bin` projde tabulky kláves a hledá obsluhu, která čte `r0`, `r2` nebo `r3` dřív, než do něj něco zapíše (dispečer v `r0` předává jen adresu obsluhy, v `r1` klávesu). Musí skončit `suspicious 0`. Takhle od 1.6.1 do prvního vydání 2.0.1 nefungovalo ukládání budíků: `ae_commit` nenačetl `AL_SLOT`, takže `Off` zapsalo budík 1, `Once / Everyday / Weekdays` budík 1 / 2 / 3, `Weekend` přepsal `FADE … ZON` (zmizel řádek Zulu) a `Custom` psal mimo RAM.
+
+**e) Start s nesmysly v RAM a EEPROM (povinné):** v emulátoru je RAM po startu nulová, na hodinkách ne. Před `cpu Reset` zaplňte celou `0x20000000..0x2001FFFF` náhodnými bajty (několik seedů, `0xFF`, `0x36`) a zopakujte d). Totéž s náhodnými hodnotami s platným kontrolním součtem (XOR) ve všech vlastních záznamech EEPROM.
 
 ---
 

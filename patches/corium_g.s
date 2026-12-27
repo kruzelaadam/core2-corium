@@ -22,11 +22,14 @@
     .equ HM_N,        NX_RAM+158      @ u8 repeats of the held key so far
     .equ APP_SLP,     NX_RAM+159      @ u8 1 = the open app stopped measuring (no key for 5 minutes)
     .equ IDLE,        NX_RAM+160      @ u16 seconds since the last key
-    .equ ALR_CNT,     NX_RAM+162      @ u8 altitude row: seconds to the next slow measurement
+    .equ ALR_CNT,     NX_RAM+162      @ u8 altitude row: ROW_PER and above = measure now, below = seconds left
     .equ U_WIDE,      NX_RAM+163      @ u8 1 = the last altitude had 5 digits: no space before the unit
     .equ LR_ICI,      NX_RAM+164      @ u8 start / pause icon of the Log rows: select panel index
     .equ ALM_SELI,    NX_RAM+165      @ u8 next alarm row: select panel index (24 h / 12 h width)
     .equ CV_ON,       NX_RAM+166      @ u8 Tilt 3D: 1 = the watch is upright, heading of the viewing direction
+    .equ TD_PG,       NX_RAM+167      @ u8 Tide wave page: 0 graph, 1 heights
+    .equ TD_HI,       NX_RAM+168      @ s16[2] high and low water of the reference tide, cm (EE_TIDEH; equal = not set)
+    .equ TD_EDH,      NX_RAM+172      @ s16[2] the same in the editor
     .equ LR_OWN,      NX_RAM+156      @ u8 1 = the running / last pressure measurement was asked for by the log only
     .equ CF_REF, 0                    @ Alti-baro custom pressure REF_SLOT
     .equ CF_AZ,  1                    @ Compass custom azimuth REF_SLOT
@@ -54,6 +57,24 @@ boot_g:                          @ from boot_f, NX_RAM is zero
     ldrb    r0, [r3]
     ldr     r3, =T3_PREV
     strb    r0, [r3]
+    ldr     r0, =tdhRec
+    bl      persLoad
+    ldr     r4, =TD_HI
+    movs    r0, #0
+    ldrsh   r0, [r4, r0]
+    movs    r1, #2
+    ldrsh   r1, [r4, r1]
+    ldr     r2, =TD_HMAX
+    cmp     r0, r2
+    bgt     3f
+    ldr     r2, =TD_HMIN
+    cmp     r1, r2
+    blt     3f
+    cmp     r1, r0
+    ble     4f
+3:  movs    r0, #0               @ nonsense: not set
+    str     r0, [r4]
+4:  bl      boot_h
     pop     {r4, pc}
 
 @ ================= Alti-baro > Storm sens. =================
@@ -157,7 +178,6 @@ hold_show:                       @ -> r1 = progress at which the circle appears 
 @ ================= No key for a while: apps stop measuring, the altitude row measures slowly =================
 
     .equ APP_IDLE, 300
-    .equ ROW_IDLE, 60
     .equ ROW_PER,  10
 
     .thumb_func
@@ -246,48 +266,6 @@ app_tick:                        @ 1 s, first in c_tick
 8:  movs    r0, #FIELD
     bl      notify
 9:  pop     {r4, r5, r6, pc}
-
-    .thumb_func
-row_slow:                        @ altitude row shown (r4 = ALR_ON): -> r0 = 1 while it measures slowly
-    push    {lr}
-    ldr     r3, =IDLE
-    ldrh    r0, [r3]
-    cmp     r0, #ROW_IDLE
-    blo     8f
-    ldrb    r0, [r4]
-    cmp     r0, #2
-    beq     1f
-    movs    r0, #2               @ from every second to every 10 s
-    strb    r0, [r4]
-    ldr     r3, =ALR_CNT
-    movs    r0, #ROW_PER
-    strb    r0, [r3]
-    bl      ALTI_OFF
-    b       7f
-1:  ldr     r3, =ALR_CNT
-    ldrb    r0, [r3]
-    subs    r0, r0, #1
-    bne     2f
-    movs    r0, #ROW_PER
-2:  strb    r0, [r3]
-    cmp     r0, #ROW_PER
-    bne     7f
-    ldr     r3, =PRES_BUSY
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     7f
-    ldr     r0, =row_cb
-    movs    r1, #5
-    bl      PRES_REQ
-7:  movs    r0, #1
-    pop     {pc}
-8:  ldrb    r0, [r4]
-    cmp     r0, #2
-    bne     9f
-    movs    r0, #0               @ a key: fast again
-    strb    r0, [r4]
-9:  movs    r0, #0
-    pop     {pc}
 
     .thumb_func
 row_cb:                          @ measured: draw it
@@ -907,7 +885,7 @@ stm_open:                        @ replaces 'bl STORM_OPEN': our screen without 
     beq     9f                   @ still waiting for its key
     subs    r1, r1, #1
     bpl     1b
-    cmp     r4, #4               @ deep in a menu: the stock screen (closes after 25 s), an alarm must still fit above
+    cmp     r4, #VIEW_MAX-3      @ deep in a menu: the stock screen (closes after 25 s), an alarm must still fit above
     bhs     2f
     bl      openView
     b       9f
@@ -1019,7 +997,6 @@ hd15Str:    .asciz "1.5 s"
 hd20Str:    .asciz "2.0 s"
 hd25Str:    .asciz "2.5 s"
 t3RstStr:   .asciz "Reset"
-slpStr:     .asciz "Sleep"
 pxT0:       .asciz "Aim at A"
 pxT1:       .asciz "Aim at B"
 pxT2:       .asciz "Map A to B"

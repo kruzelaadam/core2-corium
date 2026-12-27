@@ -1,6 +1,6 @@
 # Building, changing and porting Corium
 
-How the firmware image of the Suunto Core 2 is put together, how Corium gets into it and how to add something of your own. The build commands themselves are in the [README](../README.md#build-it-patch-it-flash-it). Notes on every single patch are in [Patches.md](Patches.md) (in Czech).
+How the firmware image of the Suunto Core 2 is put together, how Corium gets into it and how to add something of your own. The build commands themselves are in the [README](../README.md#build-it-patch-it-flash-it). Notes on every single patch are in [Patches.md](Patches.md) (in Czech), facts about the watch and the original firmware in [FIRMWARE.md](FIRMWARE.md).
 
 - [1. The Application image](#1-the-application-image)
 - [2. How the build works](#2-how-the-build-works)
@@ -31,7 +31,7 @@ CRC32 over a whole sealed file always gives `558161692`. Two more rules matter f
 - The length must **differ** from the original, otherwise the watch does not read the file.
 - Padding is `0xA5`, never `0xFF` or `0x00`, so that it cannot be mistaken for erased flash.
 
-The Application may use flash from `0x12000` to `0x80000`, and the firmware keeps its own data from `0x7DC00`. Corium 1.7.2 ends at `0x6819C`.
+The Application may use flash from `0x12000` to `0x80000`, and the firmware keeps its own data from `0x7DC00`. Corium 2.0.3 ends at `0x7DBEA`, so only **22 bytes are free**. The build stops when the image would reach the data at `0x7DC00`.
 
 ## 2. How the build works
 
@@ -40,9 +40,10 @@ The Application may use flash from `0x12000` to `0x80000`, and the firmware keep
 1. Checks that the input is a sealed Application with the version word of the port map.
 2. Loads `patches/port_<version>.py`. It has five dictionaries: `FUNC` (functions), `DATA` (tables, panels, styles), `RAM` (variables), `IDS` (string, field and EEPROM numbers) and `SITE` (places to patch).
 3. Copies the tables Corium extends out of the image into `patches/gen/*.bin` and writes all addresses as `.equ` lines into `patches/gen/port.inc`.
-4. Assembles `corium.s`, which includes `corium_b.s` to `corium_g.s`, and links it to the *code cave*: a block appended right after the original body (`0x5590C`).
-5. Checks that every pointer in the cave is aligned to 4 bytes.
-6. Rewrites the patch sites and seals the image.
+4. Turns the text files in `patches/data/` into tables with `kdata.py`: cities, harbours, name days, the magnetic model, Czech texts and letters.
+5. Assembles `corium.s`, which includes `corium_b.s` to `corium_k.s`, compiles `corium_k.c` with `gcc -Os` and links both to the *code cave*: a block appended right after the original body (`0x5590C`).
+6. Checks that every pointer in the cave is aligned to 4 bytes.
+7. Rewrites the patch sites and seals the image.
 
 Every patch site goes through one of these helpers, which stop the build when the original bytes are not what they should be:
 
@@ -53,7 +54,7 @@ Every patch site goes through one of these helpers, which stop the build when th
 | `img.putraw(addr, new, old, what)` | any bytes |
 | `img.putbl(addr, new_target, old_target, what)` | redirect a `BL` call |
 
-Everything in `patches/gen/` comes from the official firmware. It is ignored by git and must stay out of it.
+`patches/gen/` holds tables from the official firmware. It is ignored by git and must stay out of it.
 
 ## 3. How a screen works
 
@@ -111,13 +112,15 @@ Settings that choose one of several values share one editor. `General > Hold tim
    hdPanelList: .word hdTitle, geWord
    ```
 6. **The title.** Append the string to `strtab` and add its `STR_…` number.
-7. **The menu item**, in the list of the menu it belongs to:
+7. **The menu item**, in the list of the menu it belongs to, mostly a folder in `corium_j.s`:
 
    ```asm
    .word HND_OPEN, STR_HOLD, hdView
    ```
 
 UP, DOWN, NEXT, BACK, the beep, blinking and saving come with the shared editor. Your code only reads `HOLD_IX`.
+
+A Czech text is one line `English|Czech` in `patches/data/czech.txt`. `kdata.py` prints what is too wide, texts without a translation are listed in `gen/cz_missing.txt`.
 
 ## 5. Example: a new app
 
@@ -149,7 +152,7 @@ tl_mid_r:                        @ prints the big number
     pop     {pc}
 ```
 
-Then add the title string and one line to `appsItems` in `corium.s`. After changing a value, call `notify` with `FIELD` to draw it again.
+Then add the title string and one line to the folder it belongs to in `corium_j.s` (`Clocks`, `Outdoor`, `Sensors`, `Counters`, `Utility`). After changing a value, call `notify` with `FIELD` to draw it again.
 
 An app that measures something has to stop measuring on `0x04`, or it drains the battery.
 
@@ -170,10 +173,14 @@ An app that measures something has to stop measuring on `0x04`, or it drains the
 | Area | Use |
 |---|---|
 | flash `0x5590C` and up | Corium code and tables |
-| `FREE_RAM` = `0x20003AE0` | Corium variables, at the bottom of the stack area. **Not cleared at reset**: initialize every variable in a `boot_*` function |
-| `NX_RAM` = `0x2001D900` | 256 bytes for functions of 1.7.2, cleared at every start |
+| `FREE_RAM` = `0x20003AE0` | Corium variables, 672 bytes at the bottom of the stack area |
+| `NX_RAM` = `0x2001D900` | 832 bytes for functions since 1.7.2 |
+| `0x2001DC40` | view stack with 10 places, the original has 7 |
+| `0x2001DC80` | 256 bytes of `corium_k.c`: city, time zone, alarms, cycles |
 | `0x20005FD0` to `0x2001D900` | history and logs. Survive a restart, not a battery change |
-| EEPROM `0x1E0` to `0x2BF` | Corium settings. The original ones end at `0x1A1` |
+| EEPROM `0x1E0` to `0x2EF` | Corium settings. The original ones end at `0x1A1` |
+
+None of this RAM is cleared by the original start code. `early_init` in `corium_f.s` clears the Corium blocks first thing after reset, so a new variable has to lie inside one of them.
 
 The maps of all used bytes are in sections 2.2 and 2.3 of [Patches.md](Patches.md) and in the headers of the `.s` files. EEPROM wears out: store settings there, not counters or measurements.
 
@@ -185,7 +192,9 @@ The maps of all used bytes are in sections 2.2 and 2.3 of [Patches.md](Patches.m
 - `ldrsb` and `ldrsh` exist only with a register offset. The firmware's `DIVMOD` is unsigned and its `PRINT_NUM` takes 16 bits.
 - Data shared with an interrupt is read and written with interrupts disabled.
 - `0x01` can arrive repeatedly, for example after an alarm covered the screen. Do not reset the state of an app there, use `0x05`.
-- The view stack has 7 places and one has to stay free for an alarm.
+- The view stack has 10 places and one has to stay free for an alarm.
+- A long calculation has to ask for the fast clock (`CLK_REQ`, `CLK_REL`) and feed the watchdog (`WDT_KICK`). At 32 kHz more than about 150,000 instructions risk a restart.
+- A key handler gets its own address in `r0` and the key in `r1`. Nothing else is set.
 - Never change the version word at `0x34`, the bootloaders or the Bluetooth part.
 
 ## 9. Testing
@@ -196,7 +205,10 @@ Use [core2-emulator](https://github.com/kruzelaadam/core2-emulator) with your ow
 2. **No writes to flash**: read `0x12000 .. 0x12000 + length` back from the running emulator and compare it with the `.bin`. There must be no difference.
 3. **Stack**: read RAM from the end of the Corium variables up to the initial stack pointer. At least 1 KB should stay untouched.
 4. **An alarm over your screen**, locked buttons, leaving with long BACK and a restart.
-5. `validate_package.py` prints `ok`.
+5. **Strict memory**: load `scripts/strict_memory.cs` from the emulator and go through all screens. The report must contain only `alive`.
+6. **Garbage at the start**: fill the RAM with random bytes before a reset, and the EEPROM records with random values that have a valid checksum. Both crashes that Corium ever caused on a real watch would have been found by points 5 and 6.
+7. `python patches/check_handlers.py <image>` ends with `suspicious 0` (after a build, needs `pip install capstone`).
+8. `validate_package.py` prints `ok`.
 
 The emulator has no Bluetooth and no real magnetic field, so check those on the watch.
 
@@ -224,4 +236,4 @@ python patches/find_anchors.py --ref work/Application_v1.14.2.bin \
     --target work/Application_v1.14.2.bin --verify-port 1_14_2
 ```
 
-It finds 486 of 488 entries. `FREE_RAM` is manual and a few known differences are reported. The tool has not been used on another firmware version yet.
+It finds 573 of 575 entries. `FREE_RAM` is manual and four known differences are reported: `BEEP_PAT`, `AX_EXCL`, `IRQ_PWM_PRIO` and `BL_IOSC_CAL`. The tool has not been used on another firmware version yet.

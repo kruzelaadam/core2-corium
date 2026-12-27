@@ -282,6 +282,13 @@ bt_ent_common:
     .thumb_func
 bt_yes:                          @ NEXT (Yes): replace with the actual BT view
     push    {lr}
+    ldr     r3, =ST_ON           @ Stealth: Bluetooth stays off, there is nothing to confirm
+    ldrb    r0, [r3]
+    cmp     r0, #0
+    beq     3f
+    movs    r0, #1
+    pop     {pc}
+3:
     ldr     r3, =BT_TGT
     ldrb    r0, [r3]
     cmp     r0, #0
@@ -297,6 +304,11 @@ bt_yes:                          @ NEXT (Yes): replace with the actual BT view
     .thumb_func
 bt_mid_r:                        @ T_FN: "Update" or "Sync"
     push    {lr}
+    ldr     r3, =ST_ON
+    ldrb    r1, [r3]
+    ldr     r0, =stNoBtStr
+    cmp     r1, #0
+    bne     2f
     ldr     r3, =BT_TGT
     ldrb    r0, [r3]
     cmp     r0, #0
@@ -347,20 +359,20 @@ btOtaView:  .word nmBtView, btOtaCh, 0x1e07
 btOtaCh:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, btPanel
-    .word HND_PANEL, 0, PNL_SNZ_YESNO
+    .word HND_PANEL, 0, btYnS
     .word HND_KEYS,  0, btOtaKeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
-    .word HND_PANEL, 0, PNL_ARROW_R
-    .word HND_PANEL, 0, PNL_ARROW_D
+    .word HND_PANEL, 0, btArRS
+    .word HND_PANEL, 0, btArDS
 btSyncView: .word nmBtView, btSyncCh, 0x1e07
 btSyncCh:
     .word HND_PANEL, 0, PNL_FRAME
     .word HND_PANEL, 0, btPanel
-    .word HND_PANEL, 0, PNL_SNZ_YESNO
+    .word HND_PANEL, 0, btYnS
     .word HND_KEYS,  0, btSyncKeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
-    .word HND_PANEL, 0, PNL_ARROW_R
-    .word HND_PANEL, 0, PNL_ARROW_D
+    .word HND_PANEL, 0, btArRS
+    .word HND_PANEL, 0, btArDS
 btOtaKeysRef:  .word btOtaKeys, 5
 btOtaKeys:
     .word bt_ota_ent, 0x01
@@ -376,9 +388,19 @@ btSyncKeys:
     .word cal_back,    0x59      @ BACK = No
     .word cal_top,     0x5c
 btPanel:    .word 2, nmBtView, btList, 2
-btList:     .word btTitle, btMid
+btList:     .word btTitleS, btMid
+    .equ BT_SELI, KR+240            @ u8[4] select panel indexes: in Stealth nothing to answer, only the reason
+btTitleS:   .word 3, nmBtView, btTitleL, 2, BT_SELI, ST_ON
+btTitleL:   .word btTitle, 0, btTitleSt, 1
+btTitleSt:  .word 4, nmBtView, STR_STEALTH, STY_LABEL_TOP
+btYnS:      .word 3, nmBtView, btYnL, 1, BT_SELI+1, ST_ON
+btYnL:      .word PNL_SNZ_YESNO, 0
+btArRS:     .word 3, nmBtView, btArRL, 1, BT_SELI+2, ST_ON
+btArRL:     .word PNL_ARROW_R, 0
+btArDS:     .word 3, nmBtView, btArDL, 1, BT_SELI+3, ST_ON
+btArDL:     .word PNL_ARROW_D, 0
 btTitle:    .word 4, nmBtView, STR_BTQ, STY_LABEL_TOP
-    TXTP btMid, FIELD, STY_TPL_MID, T_FN, bt_mid_r
+    TXTP btMid, FIELD, nxStyMid, T_FN, bt_mid_r
 
     .global volStr, btQStr, srAlStr
 volStr:     .asciz "Volume"
@@ -700,7 +722,7 @@ sra_target_for:                  @ r0 = offset index 0..8 -> r0 = minute of day 
 
     .thumb_func
     .global sra_check_min
-sra_check_min:                   @ r6 = hour, r7 = min -> r0 = 1 if Sunrise al should ring now
+sra_check_min:                   @ -> r0 = 1 if Sunrise al should ring now
     push    {r4, lr}
     ldr     r3, =SRA_ON
     ldrb    r0, [r3]
@@ -709,10 +731,12 @@ sra_check_min:                   @ r6 = hour, r7 = min -> r0 = 1 if Sunrise al s
     movs    r0, #0               @ first minute after a start, new date, midnight: today's sunrise
     bl      SUN_CALC
     bl      sra_target_min
-    mov     r1, r6
+    ldr     r3, =TIME
+    ldrb    r1, [r3, #4]
     movs    r2, #60
     muls    r1, r2
-    adds    r1, r1, r7
+    ldrb    r2, [r3, #5]
+    adds    r1, r1, r2
     cmp     r0, r1
     bne     9f
     movs    r0, #1
@@ -922,12 +946,11 @@ sraKeys:
 sraPanel:   .word 2, nmSraView, sraList, 3
 sraList:    .word sraTitle, sraMid, sraBot
 sraTitle:   .word 4, nmSraView, STR_SRAL, STY_LABEL_TOP
-    TXTP sraMid, FIELD, STY_TPL_MID, T_FN, sra_mid_r
+    TXTP sraMid, FIELD, nxStyMid, T_FN, sra_mid_r
     TXTP sraBot, FIELD, STY_TPL_BOTTOM, T_FN, sra_bot_r
 sraRec:     .word 2, SRA_ON, sraDefault, EE_SRA
 sraDefault: .byte 0, 4           @ Off, 0 min offset
 sraOffTab:  .byte -60, -45, -30, -15, 0, 15, 30, 45, 60
-sraMinStr:  .asciz " min"
 sraNoStr:   .asciz "--:--"
     .align  2
 
@@ -997,47 +1020,6 @@ dt_apply_tz:                     @ r0 = city entry*: Dual time := its time, save
     pop     {pc}
 
     .thumb_func
-dst_region:                      @ r0 = region 0 none, 1 EU, 2 USA, 3 Australia -> r0 = 1 while its summer time is on (home date)
-    push    {r4, r7, lr}
-    sub     sp, #4
-    cmp     r0, #0
-    beq     1f
-    mov     r7, sp
-    movs    r1, #0
-    str     r1, [r7]             @ the repeated autumn hour counts as winter
-    bl      dst_want_r
-1:  add     sp, #4
-    pop     {r4, r7, pc}
-
-    .thumb_func
-dt_delta:                        @ r0 = city entry* -> r0 = city minus home offset in 15-min units, both with their summer time
-    push    {r4, r5, lr}
-    movs    r1, #4
-    ldrsb   r4, [r0, r1]         @ city standard offset
-    ldrb    r5, [r0, #5]         @ city DST region
-    ldr     r3, =DEF_TZ
-    ldrb    r1, [r3]
-    sxtb    r1, r1
-    subs    r4, r4, r1
-    ldr     r3, =DSTZ            @ DST Off at home: the user keeps standard offsets, compare those only
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    beq     9f
-    cmp     r0, #3
-    bhi     9f
-    ldr     r3, =DST_ST
-    ldrb    r1, [r3]
-    cmp     r1, #1
-    bne     1f
-    subs    r4, r4, #4           @ home clock runs on summer time
-1:  mov     r0, r5
-    bl      dst_region
-    lsls    r0, r0, #2
-    adds    r4, r4, r0
-9:  mov     r0, r4
-    pop     {r4, r5, pc}
-
-    .thumb_func
     .global dt_dst_tick
 dt_dst_tick:                     @ 1 s (c_tick). A city follows the main clock (summer time, a restart, a corrected clock);
     push    {r4, r5, r6, lr}     @ Custom counts on its own, its distance from the main clock is saved for the next start
@@ -1059,7 +1041,7 @@ dt_dst_tick:                     @ 1 s (c_tick). A city follows the main clock (
     cmp     r0, #DT_CITY_N
     bhs     5f
     lsls    r0, r0, #3
-    ldr     r1, =dtCities
+    ldr     r1, =K_DT
     adds    r0, r0, r1
     bl      dt_target
     b       6f
@@ -1199,25 +1181,8 @@ dtz_dn:
     .thumb_func
 dtz_ok:
     push    {lr}
-    ldr     r3, =DT_CCUR
-    ldrb    r0, [r3]
-    ldr     r3, =DEF_TZ
-    strb    r0, [r3]
-    ldr     r0, =tzRec
-    bl      persSave
-    ldr     r3, =DT_CITY         @ if a city was chosen for Dual time, update Dual time for new home TZ
-    ldrb    r0, [r3]
-    cmp     r0, #DT_CITY_N
-    bhs     1f
-    lsls    r0, r0, #3           @ 8 bytes per city entry {str*, s8 tz, u8 cont, u16 pad}
-    ldr     r2, =dtCities
-    adds    r0, r2, r0
-    bl      dt_apply_tz
-1:  ldr     r0, =beepPat
-    movs    r1, #1
-    movs    r2, #0
-    bl      beep
-    bl      goBack
+    ldr     r0, =dsView          @ then the summer time; both are saved there (k_ge_ok)
+    bl      REPLACE_VIEW
     movs    r0, #1
     pop     {pc}
 
@@ -1230,315 +1195,10 @@ dtz_mid_r:
     bl      dt_fmt_utc
     pop     {pc}
 
-@ ---- Dual-Time Location browser: Step 0 = Custom + 6 Continents, Step 1 = Cities in continent ----
-    .thumb_func
-dtl_enter:                       @ opens on the saved choice
-    push    {lr}
-    movs    r0, #0
-    ldr     r3, =DT_PICK         @ step: 0 continent/Custom, 1 city
-    strb    r0, [r3]
-    bl      dtl_saved
-    ldr     r3, =DT_CONT         @ 0 Custom, 1 Europe, 2 Americas, 3 Asia, 4 Africa, 5 Oceania, 6 UTC
-    strb    r0, [r3]
-    ldr     r3, =DT_CCUR
-    strb    r1, [r3]
-    movs    r0, #FIELD
-    bl      notify
-    movs    r0, #1
-    pop     {pc}
-
-    .thumb_func
-dtl_saved:                       @ -> r0 = continent of the saved city (0 Custom, 1 when nothing was chosen yet), r1 = its place there
-    push    {r4, r5, lr}
-    movs    r4, #0
-    ldr     r3, =DT_CITY
-    ldrb    r5, [r3]
-    movs    r1, #0
-    cmp     r5, #0xff
-    beq     9f
-    movs    r4, #1
-    cmp     r5, #DT_CITY_N
-    bhs     9f
-1:  mov     r0, r4
-    bl      dtl_cont_info        @ r0 = start, r1 = count
-    adds    r1, r1, r0
-    cmp     r5, r1
-    blo     2f
-    adds    r4, r4, #1
-    b       1b                   @ the last span ends at DT_CITY_N
-2:  subs    r1, r5, r0
-9:  mov     r0, r4
-    pop     {r4, r5, pc}
-
-    .thumb_func
-dtl_cont_info:                   @ r0 = continent idx 1..6 -> r0 = start city idx, r1 = count
-    subs    r0, r0, #1
-    lsls    r0, r0, #1
-    ldr     r2, =dtContSpan
-    ldrb    r1, [r2, r0]         @ start
-    adds    r0, r0, #1
-    ldrb    r2, [r2, r0]         @ count
-    mov     r0, r1
-    mov     r1, r2
-    bx      lr
-
-    .thumb_func
-dtl_up:
-    push    {lr}
-    ldr     r3, =DT_PICK
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     1f
-    ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     11f
-    movs    r0, #6
-    b       12f
-11: subs    r0, r0, #1
-12: strb    r0, [r3]
-    b       9f
-1:  ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    bl      dtl_cont_info        @ r1 = count
-    ldr     r3, =DT_CCUR
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     21f
-    subs    r0, r1, #1
-    b       22f
-21: subs    r0, r0, #1
-22: strb    r0, [r3]
-9:  movs    r0, #FIELD
-    bl      notify
-    movs    r0, #1
-    pop     {pc}
-
-    .thumb_func
-dtl_dn:
-    push    {lr}
-    ldr     r3, =DT_PICK
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     1f
-    ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    adds    r0, r0, #1
-    cmp     r0, #7
-    blo     12f
-    movs    r0, #0
-12: strb    r0, [r3]
-    b       9f
-1:  ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    bl      dtl_cont_info        @ r1 = count
-    ldr     r3, =DT_CCUR
-    ldrb    r0, [r3]
-    adds    r0, r0, #1
-    cmp     r0, r1
-    blo     22f
-    movs    r0, #0
-22: strb    r0, [r3]
-9:  movs    r0, #FIELD
-    bl      notify
-    movs    r0, #1
-    pop     {pc}
-
-    .thumb_func
-dtl_ok:
-    push    {r4, lr}
-    ldr     r3, =DT_PICK
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     1f
-    ldr     r2, =DT_CONT
-    ldrb    r1, [r2]
-    cmp     r1, #0
-    bne     11f                  @ Custom -> clear city idx, open stock manual HH:MM editor
-    movs    r0, #0xff
-    ldr     r3, =DT_CITY
-    strb    r0, [r3]
-    ldr     r0, =tzRec
-    bl      persSave
-    ldr     r0, =VIEW_DT_SET
-    ldr     r3, =REPLACE_VIEW + 1
-    blx     r3
-    movs    r0, #1
-    pop     {r4, pc}
-11: movs    r0, #1               @ Continent -> enter city list, on the saved city if it is there
-    strb    r0, [r3]
-    bl      dtl_saved
-    ldr     r3, =DT_CONT
-    ldrb    r2, [r3]
-    cmp     r0, r2
-    beq     12f
-    movs    r1, #0
-12: ldr     r3, =DT_CCUR
-    strb    r1, [r3]
-    movs    r0, #FIELD
-    bl      notify
-    movs    r0, #1
-    pop     {r4, pc}
-1:  ldr     r3, =DT_CONT         @ City selected -> apply TZ!
-    ldrb    r0, [r3]
-    bl      dtl_cont_info        @ r0 = start
-    ldr     r3, =DT_CCUR
-    ldrb    r1, [r3]
-    adds    r4, r0, r1           @ r4 = global city idx
-    ldr     r3, =DT_CITY
-    strb    r4, [r3]
-    ldr     r0, =tzRec
-    bl      persSave
-    lsls    r0, r4, #3
-    ldr     r2, =dtCities
-    adds    r0, r2, r0
-    bl      dt_apply_tz
-    ldr     r0, =beepPat
-    movs    r1, #1
-    movs    r2, #0
-    bl      beep
-    bl      goBack
-    movs    r0, #1
-    pop     {r4, pc}
-
-    .thumb_func
-dtl_back:
-    push    {lr}
-    ldr     r3, =DT_PICK
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    beq     1f
-    movs    r0, #0
-    strb    r0, [r3]
-    movs    r0, #FIELD
-    bl      notify
-    movs    r0, #1
-    pop     {pc}
-1:  bl      goBack
-    movs    r0, #1
-    pop     {pc}
-
-    .thumb_func
-dtl_top_r:                       @ top band: "Dual time" in step 0, continent name in step 1
-    push    {lr}
-    ldr     r3, =DT_PICK
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     1f
-    ldr     r0, =dtLocStr
-    b       2f
-1:  ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    cmp     r0, #7
-    blo     11f
-    movs    r0, #0
-11: lsls    r0, r0, #2
-    ldr     r2, =dtContNames
-    ldr     r0, [r2, r0]
-2:  bl      ae_puts
-    pop     {pc}
-
-    .thumb_func
-dtl_mid_r:                       @ middle band: continent/Custom in step 0, city name in step 1
-    push    {lr}
-    ldr     r3, =DT_PICK
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     1f
-    ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    cmp     r0, #7
-    blo     11f
-    movs    r0, #0
-11: lsls    r0, r0, #2
-    ldr     r2, =dtContNames
-    ldr     r0, [r2, r0]
-    b       2f
-1:  ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    cmp     r0, #1
-    blo     12f
-    cmp     r0, #6
-    bls     13f
-12: movs    r0, #1
-13: bl      dtl_cont_info
-    ldr     r3, =DT_CCUR
-    ldrb    r1, [r3]
-    adds    r0, r0, r1
-    cmp     r0, #DT_CITY_N
-    blo     14f
-    movs    r0, #0
-14: lsls    r0, r0, #3
-    ldr     r2, =dtCities
-    ldr     r0, [r2, r0]
-2:  bl      ae_puts
-    pop     {pc}
-
-    .thumb_func
-dtl_bot_r:                       @ bottom band: in step 1 show "UTC+9 19:30", in step 0 show "Manual" or count
-    push    {r4, r5, lr}
-    ldr     r3, =DT_PICK
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     1f
-    ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    cmp     r0, #0
-    bne     9f
-    ldr     r0, =dtManStr
-    bl      ae_puts
-    pop     {r4, r5, pc}
-1:  ldr     r3, =DT_CONT
-    ldrb    r0, [r3]
-    bl      dtl_cont_info
-    ldr     r3, =DT_CCUR
-    ldrb    r1, [r3]
-    adds    r0, r0, r1
-    lsls    r0, r0, #3
-    ldr     r2, =dtCities
-    adds    r2, r2, r0
-    mov     r4, r2
-    ldrb    r0, [r4, #4]         @ city TZ (15-min units), standard time
-    sxtb    r0, r0
-    bl      dt_fmt_utc
-    movs    r0, #' '
-    bl      putChar
-    mov     r0, r4
-    bl      dt_delta
-    movs    r1, #15
-    muls    r0, r1
-    ldr     r3, =TIME
-    ldrb    r1, [r3, #4]
-    movs    r2, #60
-    muls    r1, r2
-    ldrb    r2, [r3, #5]
-    adds    r1, r1, r2
-    adds    r0, r0, r1
-    ldr     r1, =1440
-2:  cmp     r0, #0
-    bge     3f
-    adds    r0, r0, r1
-    b       2b
-3:  cmp     r0, r1
-    blt     4f
-    subs    r0, r0, r1
-    b       3b
-4:  movs    r1, #60
-    bl      divmod
-    mov     r5, r1
-    movs    r1, #2
-    bl      pnum
-    movs    r0, #':'
-    bl      putChar
-    mov     r0, r5
-    movs    r1, #2
-    bl      pnum
-9:  pop     {r4, r5, pc}
-
     .align  2
     .ltorg
 
-    .global defTzView, dtLocView, defTzStr, dtLocStr
+    .global defTzView, defTzStr
 defTzView:  .word nmDefTzView, defTzCh, 0x1e07
 defTzCh:
     .word HND_PANEL, 0, PNL_FRAME
@@ -1562,32 +1222,7 @@ defTzKeys:
 defTzPanel: .word 2, nmDefTzView, defTzList, 2
 defTzList:  .word defTzTitle, defTzMid
 defTzTitle: .word 4, nmDefTzView, STR_DEFTZ, STY_LABEL_TOP
-    TXTP defTzMid, FIELD, STY_TPL_MID, T_FN, dtz_mid_r
-
-dtLocView:  .word nmDtLocView, dtLocCh, 0x1e07
-dtLocCh:
-    .word HND_PANEL, 0, PNL_FRAME
-    .word HND_PANEL, 0, dtLocPanel
-    .word HND_KEYS,  0, dtLocKeysRef
-    .word HND_PANEL, 0, PNL_ARROW_L
-    .word HND_PANEL, 0, PNL_ARROW_U
-    .word HND_PANEL, 0, PNL_ARROW_R
-    .word HND_PANEL, 0, PNL_ARROW_D
-dtLocKeysRef: .word dtLocKeys, 8
-dtLocKeys:
-    .word dtl_enter, 0x01
-    .word dtl_ok,    0x51
-    .word dtl_up,    0x40
-    .word dtl_up,    0x45
-    .word dtl_dn,    0x48
-    .word dtl_dn,    0x4d
-    .word dtl_back,  0x59
-    .word cal_top,   0x5c
-dtLocPanel: .word 2, nmDtLocView, dtLocList, 3
-dtLocList:  .word dtLocTop, dtLocMid, dtLocBot
-    TXTP dtLocTop, FIELD, STY_TPL_TOP, T_FN, dtl_top_r
-    TXTP dtLocMid, FIELD, STY_TPL_MID, T_FN, dtl_mid_r
-    TXTP dtLocBot, FIELD, STY_TPL_BOTTOM, T_FN, dtl_bot_r
+    TXTP defTzMid, FIELD, nxStyMid, T_FN, dtz_mid_r
 
 tzRec:      .word 2, DEF_TZ, tzDefault, EE_TZ
 dtoRec:     .word 2, DT_OFF, dtoDefault, EE_DTOFF
@@ -1595,121 +1230,16 @@ tzDefault:  .byte 4, 0xfe        @ default UTC+1, nothing chosen (0xFF = Custom)
 dtoDefault: .byte 0xff, 0xff
     .align  2                    @ Cortex-M0+: an unaligned pointer table is a HardFault
 
-dtContNames:
-    .word dtCustStr, dtEuStr, dtAmStr, dtAsStr, dtAfStr, dtOcStr, dtUtcStr
-dtContSpan:                      @ {start_idx, count} for continents 1..6
-    .byte 0, 12                  @ Europe (12)
-    .byte 12, 10                 @ Americas (10)
-    .byte 22, 10                 @ Asia (10)
-    .byte 32, 5                  @ Africa (5)
-    .byte 37, 4                  @ Oceania (4)
-    .byte 41, 1                  @ UTC (1)
-    .align  2
-    .equ DT_CITY_N, 42
-dtCities:                        @ 8 bytes each: {name*, s8 standard offset in 15 min, u8 DST region (1 EU, 2 USA, 3 Australia), 0, 0}
-    @ Europe (0..11)
-    .word cLonStr; .byte   0, 1, 0, 0
-    .word cLisStr; .byte   0, 1, 0, 0
-    .word cPrgStr; .byte   4, 1, 0, 0
-    .word cBerStr; .byte   4, 1, 0, 0
-    .word cParStr; .byte   4, 1, 0, 0
-    .word cRomStr; .byte   4, 1, 0, 0
-    .word cMadStr; .byte   4, 1, 0, 0
-    .word cWarStr; .byte   4, 1, 0, 0
-    .word cAthStr; .byte   8, 1, 0, 0
-    .word cHelStr; .byte   8, 1, 0, 0
-    .word cKyiStr; .byte   8, 1, 0, 0
-    .word cIstStr; .byte  12, 0, 0, 0
-    @ Americas (12..21)
-    .word cHonStr; .byte -40, 0, 0, 0
-    .word cAncStr; .byte -36, 2, 0, 0
-    .word cLaxStr; .byte -32, 2, 0, 0
-    .word cDenStr; .byte -28, 2, 0, 0
-    .word cChiStr; .byte -24, 2, 0, 0
-    .word cMexStr; .byte -24, 0, 0, 0
-    .word cNycStr; .byte -20, 2, 0, 0
-    .word cTorStr; .byte -20, 2, 0, 0
-    .word cSaoStr; .byte -12, 0, 0, 0
-    .word cBueStr; .byte -12, 0, 0, 0
-    @ Asia (22..31)
-    .word cDxbStr; .byte  16, 0, 0, 0
-    .word cKhiStr; .byte  20, 0, 0, 0
-    .word cBomStr; .byte  22, 0, 0, 0
-    .word cKtmStr; .byte  23, 0, 0, 0
-    .word cBkkStr; .byte  28, 0, 0, 0
-    .word cSinStr; .byte  32, 0, 0, 0
-    .word cPekStr; .byte  32, 0, 0, 0
-    .word cHkgStr; .byte  32, 0, 0, 0
-    .word cTyoStr; .byte  36, 0, 0, 0
-    .word cSelStr; .byte  36, 0, 0, 0
-    @ Africa (32..36)
-    .word cCasStr; .byte   0, 0, 0, 0
-    .word cLagStr; .byte   4, 0, 0, 0
-    .word cCaiStr; .byte   8, 0, 0, 0
-    .word cJhbStr; .byte   8, 0, 0, 0
-    .word cNboStr; .byte  12, 0, 0, 0
-    @ Oceania (37..40)
-    .word cPerStr; .byte  32, 0, 0, 0
-    .word cAdlStr; .byte  38, 3, 0, 0
-    .word cSydStr; .byte  40, 3, 0, 0
-    .word cAklStr; .byte  48, 0, 0, 0
-    @ UTC (41)
-    .word dtUtcStr; .byte  0, 0, 0, 0
-
+    .equ DT_CITY_N, 1               @ DT_CITY: 0 = the entry K_DT (corium_k.c), 0xFF custom, others: nothing chosen
 defTzStr:   .asciz "Default TZ"
 dtLocStr:   .asciz "Dual time"
-dtCustStr:  .asciz "Custom"
 dtManStr:   .asciz "Manual"
 dtEuStr:    .asciz "Europe"
-dtAmStr:    .asciz "Americas"
 dtAsStr:    .asciz "Asia"
 dtAfStr:    .asciz "Africa"
 dtOcStr:    .asciz "Oceania"
 dtUtcStr:   .asciz "UTC"
-utcPfxStr:  .asciz "UTC"
-cLonStr:    .asciz "London"
-cLisStr:    .asciz "Lisbon"
-cPrgStr:    .asciz "Prague"
-cBerStr:    .asciz "Berlin"
-cParStr:    .asciz "Paris"
-cRomStr:    .asciz "Rome"
-cMadStr:    .asciz "Madrid"
-cWarStr:    .asciz "Warsaw"
-cAthStr:    .asciz "Athens"
-cHelStr:    .asciz "Helsinki"
-cKyiStr:    .asciz "Kyiv"
-cIstStr:    .asciz "Istanbul"
-cHonStr:    .asciz "Honolulu"
-cAncStr:    .asciz "Anchorage"
-cLaxStr:    .asciz "Los Angeles"
-cDenStr:    .asciz "Denver"
-cChiStr:    .asciz "Chicago"
-cMexStr:    .asciz "Mexico"
-cNycStr:    .asciz "New York"
-cTorStr:    .asciz "Toronto"
-cSaoStr:    .asciz "Sao Paulo"
-cBueStr:    .asciz "Buenos Aires"
-cDxbStr:    .asciz "Dubai"
-cKhiStr:    .asciz "Karachi"
-cBomStr:    .asciz "Mumbai"
-cKtmStr:    .asciz "Kathmandu"
-cBkkStr:    .asciz "Bangkok"
-cSinStr:    .asciz "Singapore"
-cPekStr:    .asciz "Beijing"
-cHkgStr:    .asciz "Hong Kong"
-cTyoStr:    .asciz "Tokyo"
-cSelStr:    .asciz "Seoul"
-cCasStr:    .asciz "Casablanca"
-cLagStr:    .asciz "Lagos"
-cCaiStr:    .asciz "Cairo"
-cJhbStr:    .asciz "Johannesb."
-cNboStr:    .asciz "Nairobi"
-cPerStr:    .asciz "Perth"
-cAdlStr:    .asciz "Adelaide"
-cSydStr:    .asciz "Sydney"
-cAklStr:    .asciz "Auckland"
 nmDefTzView: .asciz "appDefaultTzSettingView"
-nmDtLocView: .asciz "appDualTimeLocationView"
     .align  2
 
 @ ================= Apps > Tally counter (UP +1, DOWN -1, hold UP reset, kept in RAM) =================
@@ -1971,7 +1501,6 @@ boilStr:    .asciz "Boiling pt."
 bpaNoStr:   .asciz "--.-"
 bpaDegCStr: .byte 0x81, 'C', ' ', ' ', 0
 bpaDegFStr: .byte 0x81, 'F', ' ', ' ', 0
-bpaMStr:    .asciz " m"
 nmBpApp:    .asciz "appBoilingPointView"
     .align  2
 
@@ -2834,7 +2363,7 @@ mrKeys:
 mrPanel:    .word 2, nmMrView, mrList, 3
 mrList:     .word mrTop, mrMid, mrBot
     TXTP mrTop, FIELD, STY_TPL_TOP, T_FN, mr_top_r
-    TXTP mrMid, FIELD, STY_TPL_MID, T_FN, mr_mid_r
+    TXTP mrMid, FIELD, nxStyMid, T_FN, mr_mid_r
     TXTP mrBot, FIELD, STY_TPL_BOTTOM, T_FN, mr_bot_r
 
 morseTab:                        @ 36 bytes: A..Z (0..25), 0..9 (26..35), (len<<5)|bits (0='.', 1='-')

@@ -42,6 +42,8 @@
     .equ LH_PD,     46
     .equ LH_ABS,    48                @ u32 clock at the start (s since 2000)
     .equ LH_PT,     52                @ u16 seconds since the base was set
+    .equ LH_STL,    55                @ u8 step length cm, 0 = no distance
+    .equ LH_STEPS,  56                @ u32 steps while recording (altitude logs)
     .equ LH_SH,     54                @ u8 how many times the log was thinned: a sample every (interval << LH_SH) s
 
 @ ---- Control variables ----
@@ -207,6 +209,7 @@ mem_tick:
     bne     9f
     bl      lr_hdr
     mov     r4, r0
+    bl      lg_steps
     ldrh    r0, [r4, #LH_N]
     cmp     r0, #0
     bne     4f
@@ -287,6 +290,9 @@ pres_req_hook:                   @ in the request function, replaces 'movs r6,r0
     movs    r6, r0
     movs    r4, r1
     ldr     r2, =lr_meas_cb
+    cmp     r0, r2
+    beq     1f
+    ldr     r2, =va_meas         @ Variometer
     cmp     r0, r2
     beq     1f
     ldr     r3, =LR_OWN
@@ -837,7 +843,12 @@ lrow_init:                       @ replaces bl LROW_OBJ_INIT (watch face shown, 
     movs    r0, #0
     strb    r0, [r4, #29]
     strb    r0, [r4, #30]
-9:  pop     {r4, pc}
+    pop     {r4, pc}
+9:  ldrb    r0, [r2]             @ Seconds taken away: the first row that is left (a running countdown comes itself)
+    cmp     r0, #0
+    bne     8f
+    bl      lrow_fix
+8:  pop     {r4, pc}
 
     .align  2
     .ltorg
@@ -935,7 +946,7 @@ lr_reset:                        @ hold UP: a stopped log is closed (it stays in
 
     .equ LR_ROW0, 5                   @ ALTI / BARO: rows 0..4 stock, 5 Log, 6 difference, 7 ascent, 8 descent
     .equ LR_ROW1, 6
-    .equ LR_ROWS, 9
+    .equ LR_ROWS, 10
 
     .thumb_func
 lr_hidden:                       @ row cycler callback: r0 = row -> nonzero = skip it
@@ -1548,6 +1559,16 @@ ab7_enter:
     movs    r0, #0
     ldr     r3, =AB7_VIEW
     strh    r0, [r3]
+    ldr     r3, =AB7_CNT
+    ldrh    r0, [r3]
+    cmp     r0, #2
+    bhs     1f
+    movs    r0, #0
+1:  lsls    r0, r0, #16
+    subs    r1, r0, #1
+    sbcs    r0, r1
+    ldr     r3, =KR+248
+    strb    r0, [r3]             @ 1 = something to go through
     movs    r0, #FIELD
     bl      notify
     movs    r0, #1
@@ -1740,7 +1761,11 @@ lb_enter:                        @ back from a log keeps the place in the list
     blo     1f
     movs    r0, #0
     strb    r0, [r3]
-1:
+1:  bl      lb_count             @ arrows only with something to choose
+    subs    r1, r0, #1
+    sbcs    r0, r1
+    ldr     r3, =KR+244
+    strb    r0, [r3]
     movs    r0, #FIELD
     bl      notify
     movs    r0, #1
@@ -2099,7 +2124,7 @@ lg_det:                          @ one sample per column, the current one in the
     blo     1b
 9:  pop     {r4, r5, r6, r7, pc}
 
-@ ---- summary pages: 0 graph; altitude logs 1 descent, 2 ascent; then the laps (altitude logs 2 pages each) ----
+@ ---- summary pages: 0 graph; altitude logs 1 descent, 2 ascent, 3 steps; then the laps (altitude logs 2 pages each) ----
 
     .thumb_func
 lbs_max:                         @ -> r0 = last page
@@ -2115,7 +2140,7 @@ lbs_max:                         @ -> r0 = last page
     lsls    r1, r1, #28
     bmi     9f
     lsls    r0, r0, #1
-    adds    r0, r0, #2
+    adds    r0, r0, #3
 9:  pop     {pc}
 
     .thumb_func
@@ -2216,7 +2241,7 @@ lbs_bot_r:                       @ graph page: "Top 1234 m" / "Max 3.2 m"
 9:  pop     {r4, pc}
 
     .thumb_func
-lbp_kind:                        @ -> r4 = hdr, r5 = slot, r0 = 0 descent, 1 ascent, 2 lap times, 3 lap heights, r1 = lap (0..)
+lbp_kind:                        @ -> r4 = hdr, r5 = slot, r0 = 0 descent, 1 ascent, 2 lap times, 3 lap heights, 5 steps, r1 = lap (0..)
     push    {lr}
     bl      lb_hdr
     mov     r4, r0
@@ -2232,7 +2257,8 @@ lbp_kind:                        @ -> r4 = hdr, r5 = slot, r0 = 0 descent, 1 asc
     bmi     2f
     cmp     r0, #2
     blo     9f
-    subs    r0, r0, #2
+    beq     7f
+    subs    r0, r0, #3
     lsrs    r1, r0, #1
     movs    r2, #1
     ands    r0, r2
@@ -2240,6 +2266,8 @@ lbp_kind:                        @ -> r4 = hdr, r5 = slot, r0 = 0 descent, 1 asc
     pop     {pc}
 2:  mov     r1, r0               @ depth log: lap times only
     movs    r0, #2
+    pop     {pc}
+7:  movs    r0, #5
     pop     {pc}
 8:  movs    r0, #4
 9:  pop     {pc}
@@ -2288,6 +2316,8 @@ lap_get:                         @ r0 = hdr, r1 = slot, r2 = lap -> r0 = split s
 lbp_top_r:                       @ "Dsc 123 m" / "Asc 456 m" / "Lap 2"
     push    {r4, r5, r6, lr}
     bl      lbp_kind
+    cmp     r0, #5
+    beq     3f
     cmp     r0, #4
     bhs     9f
     cmp     r0, #2
@@ -2311,6 +2341,9 @@ lbp_top_r:                       @ "Dsc 123 m" / "Asc 456 m" / "Lap 2"
     adds    r0, r6, #1
     movs    r1, #1
     bl      pnum
+    b       9f
+3:  ldr     r0, =liStepsStr
+    bl      ae_puts
 9:  pop     {r4, r5, r6, pc}
 
     .thumb_func
@@ -2348,12 +2381,22 @@ lbp_time:                        @ -> r0 = seconds of this page, r1 = 1; or r0 =
 
     .thumb_func
 lbp_mid_r:                       @ duration "HH:MM" (its seconds beside it), lap heights: "+120"
-    push    {r4, lr}
-    bl      lbp_time
+    push    {r4, r5, lr}
+    bl      lbp_kind
+    cmp     r0, #5
+    bne     3f
+    ldr     r0, [r4, #LH_STEPS]
+    ldr     r1, =99999           @ 5 big digits
+    cmp     r0, r1
+    bls     4f
+    mov     r0, r1
+4:  bl      pnum32
+    pop     {r4, r5, pc}
+3:  bl      lbp_time
     cmp     r1, #0
     beq     1f
     bl      mem_hm
-    pop     {r4, pc}
+    pop     {r4, r5, pc}
 1:  mov     r4, r0
     bl      mem_ucv
     ldr     r1, =10000           @ 5 digits fill the box
@@ -2363,7 +2406,7 @@ lbp_mid_r:                       @ duration "HH:MM" (its seconds beside it), lap
     bl      putChar
 2:  mov     r0, r4
     bl      mem_alt
-    pop     {r4, pc}
+    pop     {r4, r5, pc}
 
     .thumb_func
 lbp_sec_r:                       @ "SS"; lap heights: nothing
@@ -2378,7 +2421,11 @@ lbp_sec_r:                       @ "SS"; lap heights: nothing
 lbp_bot_r:                       @ "Avg 12 m/min" / "Split 1:02'33" / "-35 m"
     push    {r4, r5, r6, lr}
     bl      lbp_kind
-    cmp     r0, #4
+    cmp     r0, #5
+    bne     5f
+    bl      lg_dist
+    b       9f
+5:  cmp     r0, #4
     bhs     9f
     cmp     r0, #2
     bhs     3f
@@ -2854,7 +2901,7 @@ abeKeys:
     .word abm_batt,   0x41
     .word abm_ram,    0x49
     TXTP abeLabel, FIELD, STY_TPL_TOP, T_FN, abe_lab_r
-    TXTP abePct, FIELD, STY_TPL_MID, T_FN, abe_pct_r
+    TXTP abePct, FIELD, nxStyMid, T_FN, abe_pct_r
     TXTP abeOf, FIELD, STY_TPL_BOTTOM, T_FN, abe_of_r
 abrView:    .word nmAbrView, abrCh, 7
 abrCh:
@@ -2871,7 +2918,7 @@ abrKeys:
     .word ANA_K_TOP,  0x5c
     .word abm_ee,     0x41
     TXTP abrLabel, FIELD, STY_TPL_TOP, T_FN, abr_lab_r
-    TXTP abrPct, FIELD, STY_TPL_MID, T_FN, abr_pct_r
+    TXTP abrPct, FIELD, nxStyMid, T_FN, abr_pct_r
     TXTP abrOf, FIELD, STY_TPL_BOTTOM, T_FN, abr_of_r
 
     .thumb_func
@@ -2891,11 +2938,11 @@ abr_lab_r:
     .global altiRows, baroRows, diveRows
 altiRows:
     .incbin "gen/alti_rows.bin"
-    .word lrRowV, lrDifV, lrAscV, lrDscV
+    .word lrRowV, lrDifV, lrAscV, lrDscV, lrStpV
 baroRows:
     .word bpLowView                       @ sea-level pressure instead of the stock mini graph (the big graph is above)
     .incbin "gen/baro_rows.bin", 4
-    .word lrRowV, lrDifV, lrAscV, lrDscV
+    .word lrRowV, lrDifV, lrAscV, lrDscV, lrStpV
 diveRows:
     .incbin "gen/dive_rows.bin"
     .word lrRowV, dvTimeV, dvMaxV
@@ -2932,7 +2979,6 @@ nmLogF:     .asciz "appLogLowerView"
     .align  2
 lrIcon:     .word 3, nmLrIcon, lrIconL, 3, LR_ICI, LR_ST     @ next to UP: start, while recording pause
 lrIconL:    .word lrPlay, 0, lrPause, 1, lrPlay, 2
-nmLrIcon:   .asciz "appLogActionIconPanel"
     .align  2
     TXTP lrPlay,  FLD_MINUTE, lrStyPlay,  T_FN, lr_play_r    @ on the minute as the time: its redraw wipes the band
     TXTP lrPause, FLD_MINUTE, lrStyPause, T_FN, lr_pause_r
@@ -2996,7 +3042,7 @@ riKeys:
 riPanel:    .word 2, nmRiView, riList, 3
 riList:     .word riTitle, riMid, riBot
 riTitle:    .word 4, nmRiView, STR_RECIV, STY_LABEL_TOP
-    TXTP riMid, FIELD, STY_TPL_MID, T_FN, ri_mid_r
+    TXTP riMid, FIELD, nxStyMid, T_FN, ri_mid_r
     TXTP riBot, FLD_MINUTE, STY_TPL_BOTTOM, T_FN, ri_bot_r
 riRec:      .word 1, REC_IV, riDefault, EE_RECIV
 riDefault:  .byte 2              @ default 10 s
@@ -3009,8 +3055,12 @@ ab7Ch:
     .word HND_PANEL, 0, ab7Panel
     .word HND_KEYS,  0, ab7KeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
-    .word HND_PANEL, 0, PNL_ARROW_U
-    .word HND_PANEL, 0, PNL_ARROW_D
+    .word HND_PANEL, 0, ab7ArU
+    .word HND_PANEL, 0, ab7ArD
+ab7ArU:     .word 3, nmAb7View, ab7ArUL, 1, KR+249, KR+248
+ab7ArUL:    .word PNL_ARROW_U, 1
+ab7ArD:     .word 3, nmAb7View, ab7ArDL, 1, KR+250, KR+248
+ab7ArDL:    .word PNL_ARROW_D, 1
 ab7KeysRef: .word ab7Keys, 7
 ab7Keys:
     .word ab7_enter, 0x01
@@ -3033,9 +3083,15 @@ lbCh:
     .word HND_PANEL, 0, lbPanel
     .word HND_KEYS,  0, lbKeysRef
     .word HND_PANEL, 0, PNL_ARROW_L
-    .word HND_PANEL, 0, PNL_ARROW_U
-    .word HND_PANEL, 0, PNL_ARROW_R
-    .word HND_PANEL, 0, PNL_ARROW_D
+    .word HND_PANEL, 0, lbArU
+    .word HND_PANEL, 0, lbArR
+    .word HND_PANEL, 0, lbArD
+lbArU:     .word 3, nmLbView, lbArUL, 1, KR+245, KR+244
+lbArUL:    .word PNL_ARROW_U, 1
+lbArR:     .word 3, nmLbView, lbArRL, 1, KR+246, KR+244
+lbArRL:    .word PNL_ARROW_R, 1
+lbArD:     .word 3, nmLbView, lbArDL, 1, KR+247, KR+244
+lbArDL:    .word PNL_ARROW_D, 1
 lbKeysRef:  .word lbKeys, 8
 lbKeys:
     .word lb_enter, 0x01
@@ -3049,7 +3105,7 @@ lbKeys:
 lbPanel:    .word 2, nmLbView, lbList, 3
 lbList:     .word lbTitle, lbMid, lbBot
 lbTitle:    .word 4, nmLbView, STR_LOGBK, STY_LABEL_TOP
-    TXTP lbMid, FIELD, STY_TPL_MID, T_FN, lb_mid_r
+    TXTP lbMid, FIELD, nxStyMid, T_FN, lb_mid_r
     TXTP lbBot, FIELD, STY_TPL_BOTTOM, T_FN, lb_bot_r
 
 lbActView:  .word nmLbAct, lbaCh, 0x1e07
@@ -3072,7 +3128,7 @@ lbaKeys:
     .word cal_top,  0x5c
 lbaPanel:   .word 2, nmLbAct, lbaList, 3
 lbaList:    .word lbTitle, lbaMid, lbaBot
-    TXTP lbaMid, FIELD, STY_TPL_MID, T_FN, lba_mid_r
+    TXTP lbaMid, FIELD, nxStyMid, T_FN, lba_mid_r
 
     TXTP lbaBot, FIELD, STY_TPL_BOTTOM, T_FN, lba_bot_r
 
@@ -3150,9 +3206,6 @@ logRecStr:  .asciz "Log"
 recIvStr:   .asciz "Rec interval"
 riSecStr:   .asciz " s"
 riFirstStr: .asciz "First "
-riHStr:     .asciz " h"
-riMStr:     .asciz " min"
-memNoStr:   .asciz "--"
 lrLogStr:   .asciz "Log "
 lrFullStr:  .asciz "Max 64 laps"
 lrLapStr:   .asciz "Lap "
@@ -3181,7 +3234,6 @@ nmLbAct:    .asciz "appLogbookActionView"
 nmLbSum:    .asciz "appLogbookSummaryView"
 nmLbPg:     .asciz "appLogbookSummaryPageView"
 nmLbDet:    .asciz "appLogbookDetailView"
-nmLrRow:    .asciz "appLogLowerView"
 nmLrDif:    .asciz "appLogDiffLowerView"
 nmLrAsc:    .asciz "appLogAscentLowerView"
 nmLrDsc:    .asciz "appLogDescentLowerView"
